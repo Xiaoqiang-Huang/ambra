@@ -1,0 +1,90 @@
+use std::sync::Arc;
+
+use ambra_core::config::RelationMode;
+use ambra_core::dto::{CompanionStateDto, PersonaDimension};
+use ambra_core::{AmbraError, FocusSnapshot, ScreenStateReader};
+use ambra_db::repos::companion_repo::CompanionStateUpdate;
+use ambra_db::repos::CompanionRepo;
+use ambra_memory::MemoryEngine;
+use chrono::Utc;
+
+use crate::mood::{
+    apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
+};
+
+/// Runtime coordinator for companion flow-protection (`ScreenStateReader`)
+/// and mood/state transitions shared by W6a & W6b (`ProactivePulseEngine`).
+pub struct CompanionRuntime {
+    screen_reader: Arc<dyn ScreenStateReader>,
+}
+
+impl CompanionRuntime {
+    pub fn new(screen_reader: Arc<dyn ScreenStateReader>) -> Self {
+        Self { screen_reader }
+    }
+
+    pub fn active_memory_dimensions() -> [PersonaDimension; 5] {
+        MemoryEngine::<ambra_ai::MockAiClient>::supported_dimensions()
+    }
+
+    pub async fn current_focus_snapshot(&self) -> Result<FocusSnapshot, AmbraError> {
+        self.screen_reader.current_focus_snapshot().await
+    }
+
+    pub async fn is_flow_protected(&self) -> Result<bool, AmbraError> {
+        let snap = self.screen_reader.current_focus_snapshot().await?;
+        Ok(snap.focus_score >= 75 && !snap.stuck_signal)
+    }
+
+    /// Reads the persisted companion state and decays its mood toward `(0.15, 0.25)`
+    /// according to elapsed hours since `updated_at` without mutating DB unless changed significantly.
+    pub async fn load_decayed_state(
+        &self,
+        repo: &CompanionRepo,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        let mut state = repo.get_state().await?;
+        let elapsed = elapsed_hours_since(Some(&state.updated_at), Utc::now());
+        if elapsed > 0.01 {
+            let decayed = decay_mood_toward_baseline(&MoodSnapshot::from(&state), elapsed);
+            state.mood_valence = decayed.valence;
+            state.mood_arousal = decayed.arousal;
+        }
+        Ok(state)
+    }
+
+    /// Applies a pre-damped `MoodSnapshot` update and updates `last_user_interaction_at` in SQLite.
+    pub async fn commit_turn_mood_update(
+        &self,
+        repo: &CompanionRepo,
+        current_mood: &MoodSnapshot,
+        delta_v: f64,
+        delta_a: f64,
+        label: impl Into<String>,
+        reason: impl Into<String>,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        let next = apply_mood_delta(current_mood, delta_v, delta_a, label, reason);
+        let now = Utc::now().to_rfc3339();
+        repo.update_state(CompanionStateUpdate {
+            relation_mode: None,
+            mood_valence: Some(next.valence),
+            mood_arousal: Some(next.arousal),
+            mood_label: Some(next.label),
+            mood_reason: Some(next.reason),
+            last_user_interaction_at: Some(now),
+            ..Default::default()
+        })
+        .await
+    }
+
+    pub async fn set_relation_mode(
+        &self,
+        repo: &CompanionRepo,
+        relation_mode: RelationMode,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        repo.update_state(CompanionStateUpdate {
+            relation_mode: Some(relation_mode),
+            ..Default::default()
+        })
+        .await
+    }
+}

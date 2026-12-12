@@ -1,0 +1,283 @@
+import React, { useEffect, useState } from "react";
+import {
+  FileText,
+  Plus,
+  Send,
+  Sparkles,
+  Square,
+  Users,
+  X,
+} from "lucide-react";
+import type { ChatSendMode } from "../../lib/types";
+import { useCompanionStore } from "../../stores/companionStore";
+import { pathStem, useEditorStore } from "../../stores/editorStore";
+import { useVaultStore } from "../../stores/vaultStore";
+import { BubbleStream } from "./BubbleStream";
+import { ModeSwitcher } from "./ModeSwitcher";
+import { OpenLoopsBar } from "./OpenLoopsBar";
+import { RoundtablePanel } from "./RoundtablePanel";
+
+export interface ChatCabinProps {
+  autoInit?: boolean;
+}
+
+export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
+  const sessions = useCompanionStore((s) => s.sessions);
+  const activeSessionId = useCompanionStore((s) => s.activeSessionId);
+  const messagesBySession = useCompanionStore((s) => s.messagesBySession);
+  const interruptedMessageIds = useCompanionStore(
+    (s) => s.interruptedMessageIds,
+  );
+  const activeTurnId = useCompanionStore((s) => s.activeTurnId);
+  const turnPhase = useCompanionStore((s) => s.turnPhase);
+  const streamingDeltas = useCompanionStore((s) => s.streamingDeltas);
+  const turnError = useCompanionStore((s) => s.turnError);
+  const dispatchingQueue = useCompanionStore((s) => s.dispatchingQueue);
+  const isTypingBubble = useCompanionStore((s) => s.isTypingBubble);
+  const showInnerThought = useCompanionStore((s) => s.showInnerThought);
+  const sending = useCompanionStore((s) => s.sending);
+
+  const loadInitial = useCompanionStore((s) => s.loadInitial);
+  const subscribeCompanionEvents = useCompanionStore(
+    (s) => s.subscribeCompanionEvents,
+  );
+  const createSession = useCompanionStore((s) => s.createSession);
+  const selectSession = useCompanionStore((s) => s.selectSession);
+  const sendMessage = useCompanionStore((s) => s.sendMessage);
+  const cancelActiveTurn = useCompanionStore((s) => s.cancelActiveTurn);
+  const toggleShowInnerThought = useCompanionStore(
+    (s) => s.toggleShowInnerThought,
+  );
+  const clearError = useCompanionStore((s) => s.clearError);
+
+  const activeDocPath = useEditorStore((s) => s.activeTabPath);
+  const vaultId = useVaultStore((s) => s.vaultInfo?.vaultId ?? null);
+
+  const [sendMode, setSendMode] = useState<ChatSendMode>("auto");
+  const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
+  const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    if (!autoInit) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    void loadInitial().then((ready) => {
+      if (!active || !ready) return;
+      void subscribeCompanionEvents().then((stop) => {
+        if (active) {
+          unlisten = stop;
+        } else {
+          stop();
+        }
+      });
+    });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [autoInit, vaultId, loadInitial, subscribeCompanionEvents]);
+
+  const activeMessages = activeSessionId
+    ? (messagesBySession[activeSessionId] ?? [])
+    : [];
+  const activeDispatchQueue =
+    dispatchingQueue &&
+    (!activeSessionId || dispatchingQueue.sessionId === activeSessionId)
+      ? dispatchingQueue
+      : null;
+
+  const showRoundtable =
+    turnPhase === "roundtable" ||
+    streamingDeltas.some((d) => Boolean(d.role)) ||
+    sendMode === "roundtable";
+
+  const isBusy = Boolean(activeTurnId || dispatchingQueue || sending);
+
+  const handleSend = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || sending) return;
+    setDraft("");
+    const contextDoc =
+      includeActiveDoc && activeDocPath ? activeDocPath : undefined;
+    await sendMessage(trimmed, sendMode, contextDoc);
+  };
+
+  const handleCreateSession = async () => {
+    await createSession(
+      undefined,
+      sendMode === "roundtable" ? "roundtable" : "companion",
+    );
+  };
+
+  return (
+    <div className="ambra-chat-cabin" data-testid="chat-cabin">
+      {/* Session Switcher */}
+      <div className="ambra-cabin-session-bar">
+        <select
+          className="ambra-input ambra-session-select"
+          aria-label="切换对话会话"
+          value={activeSessionId ?? ""}
+          onChange={(e) => {
+            if (e.target.value) {
+              void selectSession(e.target.value);
+            }
+          }}
+        >
+          {sessions.length === 0 ? (
+            <option value="">新对话</option>
+          ) : (
+            sessions.map((sess) => (
+              <option key={sess.id} value={sess.id}>
+                {sess.title}
+              </option>
+            ))
+          )}
+        </select>
+
+        <button
+          type="button"
+          className="ambra-icon-btn"
+          aria-label="新建对话会话"
+          title="新建对话"
+          onClick={() => void handleCreateSession()}
+        >
+          <Plus size={15} />
+        </button>
+
+        <button
+          type="button"
+          className={`ambra-icon-btn${showInnerThought ? " is-active" : ""}`}
+          aria-label="默认展开内心独白"
+          title="默认展开 TA 的内心独白"
+          aria-pressed={showInnerThought}
+          onClick={toggleShowInnerThought}
+        >
+          <Sparkles size={14} />
+        </button>
+      </div>
+
+      {/* Mode Switcher + Mood Aura */}
+      <ModeSwitcher />
+
+      {/* Open Loops Bar */}
+      <OpenLoopsBar />
+
+      {/* Error Alert */}
+      {turnError && (
+        <div className="ambra-cabin-error" role="alert">
+          <span>{turnError}</span>
+          <button
+            type="button"
+            className="ambra-icon-btn"
+            aria-label="关闭对话错误"
+            onClick={clearError}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Multi-Bubble Stream */}
+      <BubbleStream
+        messages={activeMessages}
+        interruptedMessageIds={interruptedMessageIds}
+        dispatchingQueue={activeDispatchQueue}
+        isTypingBubble={isTypingBubble}
+        showInnerThought={showInnerThought}
+        activeTurnId={activeTurnId}
+        turnPhase={turnPhase}
+        streamingDeltas={streamingDeltas}
+      />
+
+      {/* Live 4-Role Roundtable Blackboard */}
+      {showRoundtable && <RoundtablePanel />}
+
+      {/* Composer */}
+      <div className="ambra-chat-composer" data-testid="chat-composer">
+        <div className="ambra-composer-controls">
+          <div
+            className="ambra-composer-mode-toggle"
+            role="group"
+            aria-label="回复推理模式"
+          >
+            <button
+              type="button"
+              className={`ambra-composer-chip${sendMode === "auto" ? " is-active" : ""}`}
+              aria-pressed={sendMode === "auto"}
+              onClick={() => setSendMode("auto")}
+            >
+              <Sparkles size={11} />
+              <span>Auto 智能</span>
+            </button>
+            <button
+              type="button"
+              className={`ambra-composer-chip${sendMode === "roundtable" ? " is-active" : ""}`}
+              aria-pressed={sendMode === "roundtable"}
+              onClick={() => setSendMode("roundtable")}
+            >
+              <Users size={11} />
+              <span>议会圆桌</span>
+            </button>
+          </div>
+
+          {activeDocPath && (
+            <button
+              type="button"
+              className={`ambra-composer-chip${includeActiveDoc ? " is-active" : ""}`}
+              aria-pressed={includeActiveDoc}
+              title={`引用当前笔记：${activeDocPath}`}
+              onClick={() => setIncludeActiveDoc((v) => !v)}
+            >
+              <FileText size={11} />
+              <span>引用：{pathStem(activeDocPath)}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="ambra-composer-input-wrap">
+          <textarea
+            className="ambra-composer-textarea"
+            rows={2}
+            aria-label="向 Ambra 发送消息"
+            placeholder="输入你想聊的，或抛出一个纠结..."
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+          />
+
+          <div className="ambra-composer-actions">
+            {isBusy && (
+              <button
+                type="button"
+                className="ambra-cancel-turn-btn"
+                aria-label="停止当前回复"
+                onClick={() => void cancelActiveTurn()}
+              >
+                <Square size={11} />
+                <span>停止</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="ambra-primary-btn ambra-send-btn"
+              aria-label="发送消息"
+              disabled={!draft.trim() || sending}
+              onClick={() => void handleSend()}
+            >
+              <Send size={13} />
+              <span>发送</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

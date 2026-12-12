@@ -96,6 +96,17 @@ pub fn run() {
             commands::memory::memory_get_evolution_chain,
             commands::memory::memory_get_mental_model,
             commands::memory::memory_export_overview_md,
+            commands::companion::chat_list_sessions,
+            commands::companion::chat_create_session,
+            commands::companion::chat_get_messages,
+            commands::companion::chat_send_message,
+            commands::companion::chat_interject_roundtable,
+            commands::companion::chat_cancel_turn,
+            commands::companion::companion_get_state,
+            commands::companion::companion_set_mode,
+            commands::companion::companion_list_open_loops,
+            commands::companion::companion_resolve_loop,
+            commands::companion::quick_capture_save,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ambra application");
