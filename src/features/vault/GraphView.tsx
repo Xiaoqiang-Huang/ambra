@@ -39,12 +39,12 @@ function computeRadialLayout(
   }
 
   const sorted = [...nodes].sort((a, b) => {
-    if (centerPath && a.path === centerPath) return -1;
-    if (centerPath && b.path === centerPath) return 1;
-    return (degreeMap.get(b.id) ?? 0) - (degreeMap.get(a.id) ?? 0);
+    if (centerPath && a.id === centerPath) return -1;
+    if (centerPath && b.id === centerPath) return 1;
+    return (degreeMap.get(b.id) ?? b.degree ?? 0) - (degreeMap.get(a.id) ?? a.degree ?? 0);
   });
 
-  const hasCenter = Boolean(centerPath && sorted[0]?.path === centerPath);
+  const hasCenter = Boolean(centerPath && sorted[0]?.id === centerPath);
   const ringNodes = hasCenter ? sorted.slice(1) : sorted;
   const positioned: PositionedNode[] = [];
 
@@ -66,7 +66,7 @@ function computeRadialLayout(
     const angle = (indexInRing / ringCount) * Math.PI * 2 - Math.PI / 2;
     const rx = ring === 0 ? 155 : 255;
     const ry = ring === 0 ? 125 : 185;
-    const deg = degreeMap.get(node.id) ?? node.linkCount ?? 0;
+    const deg = node.degree || (degreeMap.get(node.id) ?? 0);
 
     positioned.push({
       ...node,
@@ -83,6 +83,7 @@ export const GraphView: React.FC<GraphViewProps> = ({ onOpenNote }) => {
   const getGraph = useVaultStore((s) => s.getGraph);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const openDoc = useEditorStore((s) => s.openDoc);
+  const resolveWikilinkTarget = useEditorStore((s) => s.resolveWikilinkTarget);
 
   const [graph, setGraph] = useState<VaultGraph>({ nodes: [], edges: [] });
   const [loading, setLoading] = useState(false);
@@ -136,9 +137,16 @@ export const GraphView: React.FC<GraphViewProps> = ({ onOpenNote }) => {
   const hoveredNode = hoveredNodeId ? nodeById.get(hoveredNodeId) ?? null : null;
 
   const handleOpenNode = async (node: PositionedNode) => {
-    if (!node.path) return;
-    await openDoc(node.path);
-    onOpenNote?.(node.path);
+    if (!node.id) return;
+    if (node.id.toLowerCase().endsWith(".md")) {
+      await openDoc(node.id);
+      onOpenNote?.(node.id);
+      return;
+    }
+    const resolved = await resolveWikilinkTarget(node.id);
+    if (resolved) {
+      onOpenNote?.(resolved);
+    }
   };
 
   return (
@@ -201,14 +209,14 @@ export const GraphView: React.FC<GraphViewProps> = ({ onOpenNote }) => {
                     y1={src.y}
                     x2={dst.x}
                     y2={dst.y}
-                    className={`ambra-graph-edge${edge.unresolved ? " is-unresolved" : ""}${isHighlighted ? " is-highlighted" : ""}${isDimmed ? " is-dimmed" : ""}`}
+                    className={`ambra-graph-edge${!edge.resolved ? " is-unresolved" : ""}${isHighlighted ? " is-highlighted" : ""}${isDimmed ? " is-dimmed" : ""}`}
                   />
                 );
               })}
             </g>
             <g className="ambra-graph-nodes">
               {positionedNodes.map((node) => {
-                const isActive = activeTabPath === node.path;
+                const isActive = activeTabPath === node.id;
                 const isNeighbor =
                   hoveredNodeId !== null && connectedToHovered.has(node.id);
                 const isDimmed = hoveredNodeId !== null && !isNeighbor;
@@ -224,7 +232,7 @@ export const GraphView: React.FC<GraphViewProps> = ({ onOpenNote }) => {
                   >
                     <circle r={node.radius} />
                     <text y={node.radius + 14} textAnchor="middle">
-                      {node.title || node.path}
+                      {node.label || node.id}
                     </text>
                   </g>
                 );
@@ -236,11 +244,9 @@ export const GraphView: React.FC<GraphViewProps> = ({ onOpenNote }) => {
 
       {hoveredNode && (
         <div className="ambra-graph-hover-bar" data-testid="graph-hover-info">
-          <strong>{hoveredNode.title}</strong>
-          <span>{hoveredNode.path}</span>
-          {hoveredNode.tags && hoveredNode.tags.length > 0 && (
-            <span>{hoveredNode.tags.map((t) => `#${t}`).join(" ")}</span>
-          )}
+          <strong>{hoveredNode.label || hoveredNode.id}</strong>
+          <span>{hoveredNode.id}</span>
+          <span>连接度 {hoveredNode.degree}</span>
         </div>
       )}
     </div>

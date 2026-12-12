@@ -38,10 +38,7 @@ export function getCacheBytesUsed(
   stats: ScreenCacheStatsDto | null | undefined,
 ): number {
   if (!stats) return 0;
-  const raw = stats as ScreenCacheStatsDto & { bytesUsed?: number };
-  if (typeof raw.bytesUsed === "number") return raw.bytesUsed;
-  if (typeof raw.totalBytes === "number") return raw.totalBytes;
-  return (raw.stagingBytes ?? 0) + (raw.ringBytes ?? 0);
+  return typeof stats.bytesUsed === "number" ? stats.bytesUsed : 0;
 }
 
 function isScreenSenseStatusDto(value: unknown): value is ScreenSenseStatusDto {
@@ -56,13 +53,11 @@ function isScreenSenseStatusDto(value: unknown): value is ScreenSenseStatusDto {
 
 function isScreenCacheStatsDto(value: unknown): value is ScreenCacheStatsDto {
   if (typeof value !== "object" || value === null) return false;
-  const candidate = value as ScreenCacheStatsDto & { bytesUsed?: number };
+  const candidate = value as ScreenCacheStatsDto;
   return (
-    typeof candidate.maxBytes === "number" &&
+    typeof candidate.bytesUsed === "number" &&
     typeof candidate.fileCount === "number" &&
-    (typeof candidate.bytesUsed === "number" ||
-      typeof candidate.totalBytes === "number" ||
-      typeof candidate.stagingBytes === "number")
+    typeof candidate.maxBytes === "number"
   );
 }
 

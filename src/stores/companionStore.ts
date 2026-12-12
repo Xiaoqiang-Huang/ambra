@@ -231,7 +231,6 @@ function handleTurnCompletePayload(
           moodReason: "",
           lastUserInteractionAt: new Date().toISOString(),
           lastProactiveAt: null,
-          todayProactiveDate: null,
           todayProactiveCount: 0,
           updatedAt: new Date().toISOString(),
         };

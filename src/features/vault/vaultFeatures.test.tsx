@@ -322,16 +322,16 @@ describe("Vault M1 UI features", () => {
     });
   });
 
-  it("GraphView renders SVG nodes/edges, highlights neighbors on hover, and opens note on click", async () => {
+  it("GraphView renders SVG nodes/edges, highlights neighbors on hover, and opens note or ghost target on click", async () => {
     const graphData: VaultGraph = {
       nodes: [
-        { id: "Notes/A.md", path: "Notes/A.md", title: "Note A", tags: ["core"] },
-        { id: "Notes/B.md", path: "Notes/B.md", title: "Note B" },
-        { id: "Notes/C.md", path: "Notes/C.md", title: "Note C" },
+        { id: "Notes/A.md", label: "Note A", degree: 2 },
+        { id: "Notes/B.md", label: "Note B", degree: 1 },
+        { id: "MissingGhost", label: "MissingGhost", degree: 1 },
       ],
       edges: [
-        { source: "Notes/A.md", target: "Notes/B.md", unresolved: false },
-        { source: "Notes/A.md", target: "Notes/C.md", unresolved: true },
+        { source: "Notes/A.md", target: "Notes/B.md", resolved: true },
+        { source: "Notes/A.md", target: "MissingGhost", resolved: false },
       ],
     };
 
@@ -340,6 +340,15 @@ describe("Vault M1 UI features", () => {
       if (cmd === "vault_read_doc") {
         return makeDoc(String(args?.path ?? "Notes/B.md"), "# B");
       }
+      if (cmd === "vault_create_doc") {
+        return {
+          path: String(args?.path ?? "MissingGhost.md"),
+          contentHash: "ghost1",
+          wordCount: 2,
+          mtimeMs: 1000,
+        };
+      }
+      if (cmd === "vault_get_tree") return [];
       if (cmd === "editor_set_active_doc") return undefined;
       return null;
     });
@@ -351,9 +360,13 @@ describe("Vault M1 UI features", () => {
       expect(screen.getByTestId("graph-svg")).toBeInTheDocument();
     });
 
+    const unresolvedEdges = document.querySelectorAll(".ambra-graph-edge.is-unresolved");
+    expect(unresolvedEdges).toHaveLength(1);
+
     const nodeA = document.querySelector('[data-node-id="Notes/A.md"]')!;
     fireEvent.mouseEnter(nodeA);
     expect(screen.getByTestId("graph-hover-info")).toHaveTextContent("Note A");
+    expect(screen.getByTestId("graph-hover-info")).toHaveTextContent("连接度 2");
     fireEvent.mouseLeave(nodeA);
     expect(screen.queryByTestId("graph-hover-info")).toBeNull();
 
@@ -362,6 +375,16 @@ describe("Vault M1 UI features", () => {
     await waitFor(() => {
       expect(onOpenNote).toHaveBeenCalledWith("Notes/B.md");
     });
+
+    const ghostNode = document.querySelector('[data-node-id="MissingGhost"]')!;
+    fireEvent.click(ghostNode);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("vault_create_doc", {
+        path: "MissingGhost.md",
+        initialContent: "# MissingGhost\n\n",
+      });
+    });
+    expect(onOpenNote).toHaveBeenCalledWith("MissingGhost.md");
   });
 
   it("VaultWorkbench + OutlinePanel + BacklinksPanel manage tabs, view modes, inspector, and backlinks", async () => {
@@ -371,8 +394,8 @@ describe("Vault M1 UI features", () => {
         {
           sourcePath: "Notes/Origin.md",
           sourceTitle: "Origin",
-          rawText: "[[A]]",
-          snippet: "Ref to [[A]]",
+          targetRaw: "A",
+          alias: "AliasA",
         },
       ],
       outlinks: [
@@ -425,6 +448,7 @@ describe("Vault M1 UI features", () => {
     expect(outlinePanel).toHaveTextContent("Section 1");
     expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("#design");
     expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("Origin");
+    expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("[[A|AliasA]]");
     expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("Note B");
 
     // Click heading in outline

@@ -114,10 +114,8 @@ export type DeepPartial<T> = {
 
 export interface OllamaModelInfo {
   name: string;
-  sizeBytes?: number;
-  modifiedAt?: string;
-  parameterSize?: string;
-  family?: string;
+  sizeBytes: number;
+  modifiedAt?: string | null;
 }
 
 export interface AiConnectionTestResult {
@@ -163,8 +161,8 @@ export interface VaultNode {
 export interface BacklinkHit {
   sourcePath: string;
   sourceTitle: string;
-  rawText: string;
-  snippet?: string;
+  targetRaw: string;
+  alias?: string | null;
 }
 
 export interface OutlinkRef {
@@ -218,16 +216,14 @@ export interface SearchHit {
 
 export interface GraphNode {
   id: string;
-  path: string;
-  title: string;
-  linkCount?: number;
-  tags?: string[];
+  label: string;
+  degree: number;
 }
 
 export interface GraphEdge {
   source: string;
   target: string;
-  unresolved?: boolean;
+  resolved: boolean;
 }
 
 export interface VaultGraph {
@@ -253,7 +249,6 @@ export type PersonaDimension =
 export type MemoryRole = "self" | "shared-bond" | "promise" | "boundary";
 export type MemoryHorizon = "session" | "phase" | "long-term";
 export type MemoryStatus = "active" | "superseded" | "expired" | "forgotten";
-export type EmbeddingStatus = "pending" | "ready" | "skipped";
 
 export interface PersonaMemoryDto {
   id: string;
@@ -267,18 +262,16 @@ export interface PersonaMemoryDto {
   weight: number;
   salience: number;
   recallCount: number;
-  lastRecalledAt: string | null;
+  lastRecalledAt?: string | null;
   validAt: string;
-  invalidAt: string | null;
+  invalidAt?: string | null;
   createdAt: string;
-  expiredAt: string | null;
-  evolutionPrevId: string | null;
-  evolutionReason: string | null;
-  sceneId: string | null;
+  expiredAt?: string | null;
+  evolutionPrevId?: string | null;
+  evolutionReason?: string | null;
+  sceneId?: string | null;
   sourceRefs: string[];
   tags: string[];
-  fingerprint: string;
-  embeddingStatus: EmbeddingStatus;
   updatedAt: string;
 }
 
@@ -294,9 +287,8 @@ export interface MemoryCandidateDto {
   confidence: number;
   salience: number;
   sourceRefs: string[];
-  suppressionHash: string;
   status: MemoryCandidateStatus;
-  promotedMemoryId: string | null;
+  promotedMemoryId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -307,9 +299,6 @@ export interface CandidateEdits {
   title?: string;
   content?: string;
   horizon?: MemoryHorizon;
-  weight?: number;
-  salience?: number;
-  tags?: string[];
 }
 
 export type CoreMemorySlot =
@@ -343,9 +332,8 @@ export interface CompanionStateDto {
   moodArousal: number;
   moodLabel: string;
   moodReason: string;
-  lastUserInteractionAt: string | null;
-  lastProactiveAt: string | null;
-  todayProactiveDate: string | null;
+  lastUserInteractionAt?: string | null;
+  lastProactiveAt?: string | null;
   todayProactiveCount: number;
   updatedAt: string;
 }
@@ -433,11 +421,9 @@ export type BudgetBucket =
   | "embedding";
 
 export interface ScreenCacheStatsDto {
-  stagingBytes: number;
-  ringBytes: number;
-  totalBytes: number;
-  maxBytes: number;
+  bytesUsed: number;
   fileCount: number;
+  maxBytes: number;
 }
 
 export interface BudgetStatusDto {
@@ -468,16 +454,14 @@ export interface ScreenActivityBlockDto {
   category: string;
   topic: string;
   summary: string;
-  matchedDocPath: string | null;
+  matchedDocPath?: string | null;
   focusScore: number;
   stuckSignal: boolean;
-  stuckHint: string | null;
+  stuckHint?: string | null;
   apps: string[];
   keywords: string[];
   analysisMode: "vlm-grid" | "l0-text-fallback" | string;
   mergedBatches: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface DailyDraftResult {

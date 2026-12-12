@@ -70,7 +70,6 @@ function makeState(
     moodReason: "讨论进展顺利",
     lastUserInteractionAt: "2026-12-12T06:00:00Z",
     lastProactiveAt: null,
-    todayProactiveDate: null,
     todayProactiveCount: 0,
     updatedAt: "2026-12-12T06:00:00Z",
     ...overrides,

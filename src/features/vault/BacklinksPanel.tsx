@@ -80,7 +80,7 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({ onOpenNote }) =>
                     {hit.sourceTitle || hit.sourcePath}
                   </span>
                   <span className="ambra-inspector-item-sub">
-                    {hit.snippet ?? hit.rawText}
+                    {`[[${hit.targetRaw}${hit.alias ? `|${hit.alias}` : ""}]]`}
                   </span>
                 </button>
               </li>
