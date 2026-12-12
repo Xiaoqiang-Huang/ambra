@@ -66,7 +66,7 @@ fn sanitize_delta(delta: f64) -> f64 {
     }
 }
 
-/// Applies a damped mood shift:
+/// Applies a damped mood shift with the default damping factor (`0.35`):
 /// `v_new = clamp(v_old + 0.35 * delta_v, -1.0, 1.0)`
 /// `a_new = clamp(a_old + 0.35 * delta_a,  0.0, 1.0)`
 pub fn apply_mood_delta(
@@ -76,13 +76,38 @@ pub fn apply_mood_delta(
     label: impl Into<String>,
     reason: impl Into<String>,
 ) -> MoodSnapshot {
+    apply_mood_delta_with_damping(
+        current,
+        delta_v,
+        delta_a,
+        MOOD_DAMPING_FACTOR,
+        label,
+        reason,
+    )
+}
+
+/// Applies a damped mood shift using a mode-specific damping factor (e.g. Twin 0.20,
+/// Companion 0.35, Intimate 0.50).
+pub fn apply_mood_delta_with_damping(
+    current: &MoodSnapshot,
+    delta_v: f64,
+    delta_a: f64,
+    damping: f64,
+    label: impl Into<String>,
+    reason: impl Into<String>,
+) -> MoodSnapshot {
     let cur_v = sanitize_valence(current.valence);
     let cur_a = sanitize_arousal(current.arousal);
     let dv = sanitize_delta(delta_v);
     let da = sanitize_delta(delta_a);
+    let k = if damping.is_finite() {
+        damping.clamp(0.05, 1.0)
+    } else {
+        MOOD_DAMPING_FACTOR
+    };
 
-    let next_v = (cur_v + MOOD_DAMPING_FACTOR * dv).clamp(-1.0, 1.0);
-    let next_a = (cur_a + MOOD_DAMPING_FACTOR * da).clamp(0.0, 1.0);
+    let next_v = (cur_v + k * dv).clamp(-1.0, 1.0);
+    let next_a = (cur_a + k * da).clamp(0.0, 1.0);
 
     let raw_label = label.into();
     let next_label = if raw_label.trim().is_empty() {
@@ -109,6 +134,8 @@ pub fn apply_mood_delta(
 /// Decays mood exponentially toward baseline `(0.15, 0.25)` with rate `0.15 / hour`:
 /// `v(t) = 0.15 + (v_0 - 0.15) * exp(-0.15 * elapsed_hours)`
 /// `a(t) = 0.25 + (a_0 - 0.25) * exp(-0.15 * elapsed_hours)`
+/// Once decayed near baseline after sufficient time, normalizes stale `label` and `reason`
+/// back to `"calm"` so displayed emotion stays coherent with numeric values (B4).
 pub fn decay_mood_toward_baseline(current: &MoodSnapshot, elapsed_hours: f64) -> MoodSnapshot {
     let cur_v = sanitize_valence(current.valence);
     let cur_a = sanitize_arousal(current.arousal);
@@ -122,11 +149,22 @@ pub fn decay_mood_toward_baseline(current: &MoodSnapshot, elapsed_hours: f64) ->
     let next_v = (BASELINE_VALENCE + (cur_v - BASELINE_VALENCE) * factor).clamp(-1.0, 1.0);
     let next_a = (BASELINE_AROUSAL + (cur_a - BASELINE_AROUSAL) * factor).clamp(0.0, 1.0);
 
+    let dist_from_baseline = (next_v - BASELINE_VALENCE).hypot(next_a - BASELINE_AROUSAL);
+    let settled_to_baseline = dt > 0.5 && dist_from_baseline < 0.08;
+
     MoodSnapshot {
         valence: next_v,
         arousal: next_a,
-        label: current.label.clone(),
-        reason: current.reason.clone(),
+        label: if settled_to_baseline {
+            "calm".to_string()
+        } else {
+            current.label.clone()
+        },
+        reason: if settled_to_baseline {
+            String::new()
+        } else {
+            current.reason.clone()
+        },
     }
 }
 
@@ -192,6 +230,8 @@ mod tests {
         let long_decay = decay_mood_toward_baseline(&excited, 200.0);
         assert!((long_decay.valence - BASELINE_VALENCE).abs() < 1e-6);
         assert!((long_decay.arousal - BASELINE_AROUSAL).abs() < 1e-6);
+        assert_eq!(long_decay.label, "calm");
+        assert!(long_decay.reason.is_empty());
     }
 
     #[test]

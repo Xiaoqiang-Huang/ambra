@@ -4,9 +4,11 @@ pub mod council;
 pub mod loops;
 pub mod mood;
 pub mod pi_tools;
+pub mod policy;
 pub mod proactive;
 pub mod prompts;
 pub mod rumination;
+pub mod safety;
 pub mod state;
 
 pub use blackboard::{
@@ -14,8 +16,9 @@ pub use blackboard::{
     UserInterjection,
 };
 pub use cadence::{
-    parse_structured_turn_output, recommended_bubble_delay_ms, split_into_bubbles,
-    strip_markdown_code_fences, MoodShiftDraft, OpenLoopDraft, StructuredTurnOutput,
+    parse_structured_turn_output, recommended_bubble_delay_ms, recommended_bubble_delay_ms_for,
+    split_into_bubbles, strip_markdown_code_fences, MoodShiftDraft, OpenLoopDraft,
+    StructuredTurnOutput,
 };
 pub use council::{
     CompanionOrchestrator, CompanionTurnInput, CompanionTurnOutcome, FastPathDecision,
@@ -26,11 +29,16 @@ pub use loops::{
     resolve_open_loop,
 };
 pub use mood::{
-    apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
-    BASELINE_AROUSAL, BASELINE_VALENCE, MOOD_DAMPING_FACTOR, MOOD_DECAY_RATE_PER_HOUR,
+    apply_mood_delta, apply_mood_delta_with_damping, decay_mood_toward_baseline,
+    elapsed_hours_since, MoodSnapshot, BASELINE_AROUSAL, BASELINE_VALENCE, MOOD_DAMPING_FACTOR,
+    MOOD_DECAY_RATE_PER_HOUR,
 };
 pub use pi_tools::{
     build_ambra_pi_tools, AmbraPiPrivacyHooks, AmbraPiToolSideEffects, PetExpressPayload,
+};
+pub use policy::{
+    compute_turn_growth, detect_user_affect, format_temporal_context, period_of_day_zh, ModePolicy,
+    UserAffect, UserAffectSignal,
 };
 pub use proactive::{
     is_in_quiet_hours, parse_hh_mm, ProactivePulseEngine, ProactivePulseOptions, PulseDecision,
@@ -44,6 +52,7 @@ pub use prompts::{
 pub use rumination::{
     IdleConsolidationEngine, IdleConsolidationOutcome, NightRuminationEngine, RuminationOutcome,
 };
+pub use safety::{evaluate_safety_guardrails, SafetyIntervention};
 pub use state::CompanionRuntime;
 
 #[cfg(test)]

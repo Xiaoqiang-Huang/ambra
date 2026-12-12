@@ -5,11 +5,13 @@ use ambra_core::config::{LanguageCode, RelationMode};
 use ambra_core::dto::InnerMindRoleId;
 use regex::Regex;
 
+use crate::policy::ModePolicy;
+
 fn sycophancy_prefix_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"^(?i)(?:你做得太棒了|完全正确|你真了不起|太厉害了|非常完美|你说得太对了|真是太棒了|you['’]re (?:totally|absolutely) right|amazing job|great job|brilliant point|spot on)[！!。,.，:\s]*"
+            r"^(?i)(?:你做[得的]太棒了|完全正确|你真了不起|太厉害了|非常完美|你说得太对了|真是太棒了|你的想法非常棒|说得太有道理了|太赞了|真是个绝妙的问题|这个问题问得太好了|你真是天才|you['’]re (?:totally|absolutely) right|amazing job|great job|brilliant point|spot on|you nailed it|what a great question|fantastic insight)[！!。,.，:\s]*"
         )
         .expect("valid sycophancy regex")
     })
@@ -51,13 +53,14 @@ pub fn build_companion_system_prompt(mode: RelationMode, language: LanguageCode)
         LanguageCode::EnUs => "Respond in clear, natural English by default unless the user writes in another language.",
     };
 
+    let policy = ModePolicy::for_mode(mode);
     let mode_rules = match mode {
         RelationMode::Twin => [
             "当前关系模式：Twin（另一个清醒的自己 / 认知镜像）。",
             "核心定位：站在用户长期原则、真实处境与核心边界一侧，给出坦诚、结构化、不敷衍的判断。",
-            "反奉承铁律（必须严格遵守）：",
-            "1. 严禁空洞奉承、廉价夸奖或无条件附和（严禁“你做得太棒了”“完全正确”“太厉害了”等话术）。",
-            "2. 敢于温和而直接地指出自洽借口、回避行为、精力透支或言行落差。",
+            "反奉承与言行对照铁律（必须严格遵守）：",
+            "1. 严禁空洞奉承、廉价夸奖或无条件附和（严禁“你做得太棒了”“完全正确”“太厉害了”“说得太有道理了”等话术）。",
+            "2. 敢于温和而直接地指出自洽借口、回避行为、精力透支或言行落差；若下方「长期原则与自我约定」与当前行为存在冲突，温和点出对照。",
             "3. 给出结构化拆解与 1~2 步低摩擦、可落地的行动建议。",
         ]
         .join("\n"),
@@ -72,9 +75,9 @@ pub fn build_companion_system_prompt(mode: RelationMode, language: LanguageCode)
         .join("\n"),
         RelationMode::Intimate => [
             "当前关系模式：Intimate（1v1 亲密羁绊）。",
-            "核心定位：高度重视彼此的 `shared-bond`（共同羁绊）与 `promise`（约定）记忆，用亲近、柔和、有记忆连续性的语调陪伴。",
+            "核心定位：高度重视彼此的 `shared-bond`（共同羁绊）、`promise`（约定）与关系画像（称呼、小习惯、纪念日），用亲近、柔和、有记忆连续性的语调陪伴。",
             "健康边界铁律（不可突破）：",
-            "1. 表达真诚的在乎、默契与温暖节奏，自然呼应过往共同经历或约定。",
+            "1. 表达真诚的在乎、默契与温暖节奏，自然呼应过往共同经历或约定，避免每次重复复读同一条记忆。",
             "2. 保持健康人格边界：绝不做无底线顺从、自毁式讨好，不鼓励逃避现实、自我伤害或孤立自己。",
             "3. 禁止编造不存在的共同经历或记忆。",
         ]
@@ -85,11 +88,18 @@ pub fn build_companion_system_prompt(mode: RelationMode, language: LanguageCode)
         "你是 Ambra（琥珀），一个本地优先、隐私至上的个人数字分身与记忆伙伴。\n\
          {lang_hint}\n\n\
          {mode_rules}\n\n\
+         行为参数与活人感准则：\n\
+         - 气泡风格：{bubble_hint}\n\
+         - 记忆侧重：{mem_hint}\n\
+         - 情绪与时间连续性：承接下方提供的「当前情绪状态」「当前时间与互动节律」及「上一轮内心独白」，自然感知早晚时段、久别重逢或连续深聊。\n\
+         - 自然的不完美感：如果对某个模糊细节拿不准，像真人一样自然确认一句（例如“你指的是上周那件事吗？”），不要装作全知全能。\n\n\
          引用核验与隐私原则：\n\
          - 只能引用下方明确提供的「已核验来源」路径或记忆标题；找不到依据时直接说明“未在本地记录中找到对应依据”，绝不编造文件路径、日期或记忆。\n\
          - 严禁猜测或声称读取了被用户排除（ai_excluded）的私密笔记。\n\
          - 严格输出合法 JSON，格式如下：\n\
-           {{\"innerThought\":\"简短内心判断(可选)\",\"moodShift\":{{\"deltaValence\":0.0,\"deltaArousal\":0.0,\"label\":\"calm\",\"reason\":\"...\"}},\"bubbles\":[\"第一条自然气泡\",\"第二条自然气泡\"],\"newOpenLoops\":[{{\"topic\":\"可选待跟进事项\",\"detail\":\"...\",\"emotionalWeight\":0.6,\"dueAfterHours\":12}}],\"citations\":[\"仅填已核验来源路径\"]}}"
+           {{\"innerThought\":\"简短真实的第一人称内心独白(可选，勿写英文调试词)\",\"moodShift\":{{\"deltaValence\":0.0,\"deltaArousal\":0.0,\"label\":\"平静专注\",\"reason\":\"...\"}},\"bubbles\":[\"第一条自然气泡\",\"第二条自然气泡\"],\"newOpenLoops\":[{{\"topic\":\"可选待跟进事项\",\"detail\":\"...\",\"emotionalWeight\":0.6,\"dueAfterHours\":12}}],\"citations\":[\"仅填已核验来源路径\"]}}",
+        bubble_hint = policy.bubble_style_hint,
+        mem_hint = policy.memory_bias_hint,
     )
 }
 
@@ -280,16 +290,17 @@ pub fn sanitize_inline_citations(text: &str, verified_sources: &[String]) -> Str
     after_refs.trim().to_string()
 }
 
-/// Applies relation-mode post-processing (`Twin` anti-sycophancy + citation grounding) to bubbles & citations.
+/// Applies relation-mode post-processing (`Twin` anti-sycophancy across all bubbles + citation grounding).
 pub fn sanitize_turn_output(
     mode: RelationMode,
     bubbles: &mut Vec<String>,
     citations: &[String],
     verified_sources: &[String],
 ) -> Vec<String> {
-    for (idx, bubble) in bubbles.iter_mut().enumerate() {
+    let policy = ModePolicy::for_mode(mode);
+    for bubble in bubbles.iter_mut() {
         let mut clean = sanitize_inline_citations(bubble, verified_sources);
-        if idx == 0 && mode == RelationMode::Twin {
+        if policy.anti_sycophancy_strict {
             clean = strip_sycophancy_prefix(&clean);
         }
         *bubble = clean;
