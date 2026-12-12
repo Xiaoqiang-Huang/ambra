@@ -357,3 +357,60 @@ describe("imagePasteHandler", () => {
     });
   });
 });
+
+describe("markdownFormatting & slashCommandExtension", () => {
+  it("applies all inline, line-prefix, and block Markdown formatting actions", async () => {
+    const { applyMarkdownFormat } = await import("./markdownFormatting");
+    const view = mountEditor("Hello", [], 5);
+
+    applyMarkdownFormat(view, "h1");
+    expect(view.state.doc.toString()).toBe("# Hello");
+    applyMarkdownFormat(view, "h2");
+    expect(view.state.doc.toString()).toBe("## Hello");
+    applyMarkdownFormat(view, "h3");
+    expect(view.state.doc.toString()).toBe("### Hello");
+    applyMarkdownFormat(view, "todo");
+    expect(view.state.doc.toString()).toBe("- [ ] Hello");
+    applyMarkdownFormat(view, "quote");
+    expect(view.state.doc.toString()).toBe("> Hello");
+
+    applyMarkdownFormat(view, "bold");
+    applyMarkdownFormat(view, "italic");
+    applyMarkdownFormat(view, "highlight");
+    applyMarkdownFormat(view, "inline-code");
+    applyMarkdownFormat(view, "wikilink");
+    applyMarkdownFormat(view, "callout");
+    applyMarkdownFormat(view, "code-block");
+    applyMarkdownFormat(view, "table");
+    applyMarkdownFormat(view, "divider");
+
+    const finalDoc = view.state.doc.toString();
+    expect(finalDoc).toContain("[!NOTE]");
+    expect(finalDoc).toContain("| 列 1 |");
+    expect(finalDoc).toContain("---");
+  });
+
+  it("completes / slash commands at line start and inserts dynamic templates", async () => {
+    const { CompletionContext } = await import("@codemirror/autocomplete");
+    const { createSlashCommandCompletionSource } = await import(
+      "./slashCommandExtension"
+    );
+    const source = createSlashCommandCompletionSource();
+
+    const view = mountEditor("/to", [], 3);
+    const ctx = new CompletionContext(view.state, 3, false);
+    const res = await Promise.resolve(source(ctx));
+    expect(res).not.toBeNull();
+    if (!res) return;
+    const labels = res.options.map((o) => o.label);
+    expect(labels).toContain("/todo");
+    expect(labels).toContain("/today");
+
+    const todayOpt = res.options.find((o) => o.label === "/today")!;
+    expect(typeof todayOpt.apply).toBe("function");
+    if (typeof todayOpt.apply === "function") {
+      todayOpt.apply(view, todayOpt, res.from, 3);
+    }
+    expect(view.state.doc.toString()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});

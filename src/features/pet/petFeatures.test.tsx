@@ -43,6 +43,22 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     expect(workbench).toHaveAttribute("data-theme", "anime");
     expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
 
+    // Toggle Zen Focus Mode (Ctrl+Shift+Z) and Left/Right pane resizer double-click reset
+    fireEvent.keyDown(window, { key: "Z", ctrlKey: true, shiftKey: true });
+    expect(workbench).toHaveAttribute("data-zen-mode", "true");
+    expect(workbench).toHaveAttribute("data-left-collapsed", "true");
+    fireEvent.keyDown(window, { key: "Z", ctrlKey: true, shiftKey: true });
+    expect(workbench).toHaveAttribute("data-zen-mode", "false");
+
+    fireEvent.doubleClick(screen.getByLabelText("调整左侧导航栏宽度"));
+    fireEvent.doubleClick(screen.getByLabelText("调整右侧陪伴舱宽度"));
+
+    // Toggle pet visibility via Left Wing cat button
+    fireEvent.click(screen.getByLabelText("显示或隐藏动漫桌宠"));
+    expect(screen.queryByTestId("desktop-pet-widget")).toBeNull();
+    fireEvent.click(screen.getByLabelText("显示或隐藏动漫桌宠"));
+    expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
+
     fireEvent.click(screen.getByLabelText("切换动漫主题"));
     expect(workbench).toHaveAttribute("data-theme", "light");
     unmount();
@@ -157,5 +173,87 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
         open: true,
       });
     });
+
+    // 5. Quick Capture, Quick Chat, Today Diary, Pomodoro start/pause, Pi tool events & Minimize/Restore
+    fireEvent.click(screen.getByLabelText("桌宠记闪念"));
+    fireEvent.change(screen.getByLabelText("桌宠快速记闪念"), {
+      target: { value: "琥珀酱记录的灵感" },
+    });
+    mockInvoke.mockImplementationOnce(async () => ({
+      path: "Inbox/QuickCapture-2026-12-12.md",
+      savedAt: "2026-12-12T10:00:00Z",
+    }));
+    fireEvent.click(screen.getByLabelText("提交桌宠输入"));
+    await waitFor(() => {
+      expect(screen.getByTestId("desktop-pet-bubble")).toHaveTextContent(
+        "闪念已存好",
+      );
+    });
+
+    fireEvent.click(screen.getByLabelText("桌宠快聊"));
+    fireEvent.change(screen.getByLabelText("向琥珀酱发送快聊"), {
+      target: { value: "你好琥珀酱" },
+    });
+    fireEvent.click(screen.getByLabelText("提交桌宠输入"));
+
+    fireEvent.click(screen.getByLabelText("打开今日日记"));
+    await waitFor(() => {
+      expect(onNavigateTab).toHaveBeenCalledWith("editor");
+    });
+
+    fireEvent.click(screen.getByLabelText("开启桌宠专注番茄钟"));
+    expect(usePetStore.getState().focusRunning).toBe(true);
+    fireEvent.click(screen.getByLabelText("暂停桌宠番茄钟"));
+    expect(usePetStore.getState().focusRunning).toBe(false);
+    usePetStore.getState().resetFocus(25);
+
+    act(() => {
+      handlers.get("pi:agent-event")?.[0]({
+        payload: {
+          type: "tool_execution_start",
+          turnId: "t_pi",
+          toolCallId: "c1",
+          toolName: "vault_write_note",
+          toolLabel: "写入闪念或日记",
+          args: {},
+        },
+      });
+      handlers.get("pi:agent-event")?.[0]({
+        payload: {
+          type: "tool_execution_end",
+          turnId: "t_pi",
+          toolCallId: "c1",
+          toolName: "vault_write_note",
+          toolLabel: "写入闪念或日记",
+          preview: "ok",
+          details: {},
+          isError: false,
+        },
+      });
+      handlers.get("companion:proactive-message")?.[0]({
+        payload: {
+          sessionId: "s1",
+          reason: "check_in",
+          message: {
+            id: "m_p",
+            sessionId: "s1",
+            role: "assistant",
+            bubbles: ["记得喝口温水休息一下哦~"],
+            innerThought: null,
+            citations: [],
+            origin: "proactive",
+            createdAt: "2026-12-12T10:00:00Z",
+          },
+        },
+      });
+    });
+    expect(screen.getByTestId("desktop-pet-bubble")).toHaveTextContent(
+      "记得喝口温水休息一下哦~",
+    );
+
+    fireEvent.click(screen.getByLabelText("最小化桌宠"));
+    expect(screen.getByTestId("desktop-pet-minimized")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("唤醒琥珀酱动漫桌宠"));
+    expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
   });
 });
