@@ -1,6 +1,12 @@
 import { Annotation, Compartment, EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import React, { useEffect, useMemo, useRef } from "react";
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from "react";
 import {
   resolveWikilinkInPaths,
   type EditorViewMode,
@@ -13,6 +19,10 @@ import {
 import "./editor.css";
 import { findFrontmatterSpan } from "./frontmatterFoldExtension";
 import type { SaveAttachmentFn } from "./imagePasteHandler";
+import {
+  applyMarkdownFormat,
+  type MarkdownFormatAction,
+} from "./markdownFormatting";
 
 function defaultBodyCursorAnchor(rawContent: string): number {
   const doc = Text.of(rawContent.split(/\r?\n/));
@@ -28,11 +38,19 @@ export interface EditorJumpRequest {
   nonce: number;
 }
 
+export type EditorMeasureMode = "standard" | "wide" | "full";
+
+export interface MarkdownEditorHandle {
+  applyFormat: (action: MarkdownFormatAction) => void;
+  focus: () => void;
+}
+
 export interface MarkdownEditorProps {
   docPath: string;
   content: string;
   viewMode?: EditorViewMode;
-  theme?: "light" | "dark";
+  theme?: "light" | "dark" | "anime";
+  measure?: EditorMeasureMode;
   allNotePaths?: string[];
   jumpToLine?: EditorJumpRequest | null;
   onChange?: (content: string) => void;
@@ -303,24 +321,47 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
   );
 };
 
-export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
-  docPath,
-  content,
-  viewMode = "live-preview",
-  theme = "light",
-  allNotePaths = [],
-  jumpToLine = null,
-  onChange,
-  onSave,
-  onOpenWikilink,
-  onSaveAttachment,
-  autoSaveDelayMs = 800,
-  readOnly = false,
-  className = "",
-}) => {
+export const MarkdownEditor = forwardRef<
+  MarkdownEditorHandle,
+  MarkdownEditorProps
+>(
+  (
+    {
+      docPath,
+      content,
+      viewMode = "live-preview",
+      theme = "light",
+      measure = "wide",
+      allNotePaths = [],
+      jumpToLine = null,
+      onChange,
+      onSave,
+      onOpenWikilink,
+      onSaveAttachment,
+      autoSaveDelayMs = 800,
+      readOnly = false,
+      className = "",
+    },
+    ref,
+  ) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      applyFormat: (action: MarkdownFormatAction) => {
+        if (viewRef.current && viewMode !== "reading") {
+          applyMarkdownFormat(viewRef.current, action);
+        }
+      },
+      focus: () => {
+        viewRef.current?.focus();
+      },
+    }),
+    [viewMode],
+  );
 
   const modeCompartmentRef = useRef(new Compartment());
   const themeCompartmentRef = useRef(new Compartment());
@@ -497,6 +538,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       data-testid="ambra-markdown-editor"
       data-doc-path={docPath}
       data-view-mode={viewMode}
+      data-measure={measure}
     >
       {viewMode === "reading" ? (
         <ReadingModeView
@@ -515,4 +557,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       )}
     </div>
   );
-};
+  },
+);
+
+MarkdownEditor.displayName = "MarkdownEditor";

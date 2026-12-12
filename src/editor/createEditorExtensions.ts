@@ -18,6 +18,7 @@ import {
   createWikilinkCompletionSource,
   createWikilinkExtension,
 } from "./wikilinkExtension";
+import { createSlashCommandCompletionSource } from "./slashCommandExtension";
 import { taskCheckboxExtension } from "./taskCheckboxExtension";
 
 const ambraHighlightStyle = HighlightStyle.define([
@@ -29,7 +30,7 @@ const ambraHighlightStyle = HighlightStyle.define([
   { tag: tags.meta, color: "var(--lg-muted, #6e675f)" },
 ]);
 
-export function createAmbraTheme(theme: "light" | "dark"): Extension {
+export function createAmbraTheme(theme: "light" | "dark" | "anime"): Extension {
   return EditorView.theme(
     {
       "&": {
@@ -66,7 +67,7 @@ export interface EditorCompartments {
 
 export interface CreateEditorExtensionsOptions {
   viewMode: Exclude<EditorViewMode, "reading">;
-  theme: "light" | "dark";
+  theme: "light" | "dark" | "anime";
   getAllNotePaths: () => string[];
   onOpenWikilink?: (target: string) => void;
   getSaveAttachment?: () => SaveAttachmentFn | undefined;
@@ -119,7 +120,10 @@ export function createEditorExtensions(
       ? options.compartments.theme.of(themeExt)
       : themeExt,
     autocompletion({
-      override: [createWikilinkCompletionSource(options.getAllNotePaths)],
+      override: [
+        createWikilinkCompletionSource(options.getAllNotePaths),
+        createSlashCommandCompletionSource(),
+      ],
       activateOnTyping: true,
     }),
     keymap.of([

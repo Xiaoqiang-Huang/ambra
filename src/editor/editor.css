@@ -3,8 +3,10 @@
    ========================================================================== */
 
 .ambra-editor-shell {
+  --editor-measure-max: 920px;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   width: 100%;
   height: 100%;
   min-height: 320px;
@@ -12,6 +14,18 @@
   background: var(--lg-paper, #fcfbf8);
   box-shadow: var(--lg-shadow-paper);
   overflow: hidden;
+}
+
+.ambra-editor-shell[data-measure="standard"] {
+  --editor-measure-max: 740px;
+}
+
+.ambra-editor-shell[data-measure="wide"] {
+  --editor-measure-max: 940px;
+}
+
+.ambra-editor-shell[data-measure="full"] {
+  --editor-measure-max: 100%;
 }
 
 .ambra-editor-cm-host {
@@ -30,12 +44,13 @@
 }
 
 .ambra-editor-cm-host .cm-scroller {
-  padding: 34px 48px 64px;
+  padding: 26px clamp(20px, 3.6vw, 48px) 64px;
   font-family: var(--lg-font-sans);
 }
 
 .ambra-editor-cm-host .cm-content {
-  max-width: 720px;
+  max-width: var(--editor-measure-max, 940px);
+  width: 100%;
   margin: 0 auto;
 }
 
@@ -188,14 +203,14 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 36px 52px 64px;
+  padding: 28px clamp(20px, 3.8vw, 52px) 64px;
   color: var(--lg-ink, #181614);
   font-size: 15.5px;
   line-height: 1.8;
 }
 
 .ambra-reading-view > * {
-  max-width: 720px;
+  max-width: var(--editor-measure-max, 940px);
   margin-left: auto;
   margin-right: auto;
 }
