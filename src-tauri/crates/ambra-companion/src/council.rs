@@ -385,7 +385,13 @@ impl CompanionOrchestrator {
         if let Ok(hits) = self
             .db
             .vault()
-            .search_chunks(input.user_text.clone(), query_vec, 6, search_mode, true)
+            .search_chunks(
+                input.user_text.clone(),
+                query_vec.clone(),
+                6,
+                search_mode,
+                true,
+            )
             .await
         {
             for hit in hits {
@@ -399,6 +405,29 @@ impl CompanionOrchestrator {
                     title,
                     excerpt: hit.snippet,
                     source_kind: EvidenceSourceKind::VaultDocument,
+                    memory_role: None,
+                    ai_excluded: false,
+                });
+            }
+        }
+
+        // Cross-day semantic + FTS recall of screen activity blocks.
+        if let Ok(screen_hits) = self
+            .db
+            .screen()
+            .search_blocks_hybrid(input.user_text.clone(), query_vec, 3)
+            .await
+        {
+            for block in screen_hits {
+                let mins = (block.duration_sec / 60).max(1);
+                blackboard.add_evidence(BlackboardEvidenceItem {
+                    ref_id: format!("screen:{}:{}", block.date, block.topic),
+                    title: format!("[屏幕轨迹 {}] {}", block.date, block.topic),
+                    excerpt: format!(
+                        "{}（{} · {} 分钟 · 专注度 {}）",
+                        block.summary, block.category, mins, block.focus_score
+                    ),
+                    source_kind: EvidenceSourceKind::ScreenActivity,
                     memory_role: None,
                     ai_excluded: false,
                 });

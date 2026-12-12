@@ -13,6 +13,7 @@ pub enum EvidenceSourceKind {
     PersonaMemory,
     VaultDocument,
     ActiveDocument,
+    ScreenActivity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

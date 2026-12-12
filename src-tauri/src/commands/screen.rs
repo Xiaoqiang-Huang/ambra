@@ -157,6 +157,8 @@ impl AppState {
                 }
                 runtime.screen_task = Some(crate::scheduler::spawn_screen_sense_loop(
                     engine,
+                    runtime.db.clone(),
+                    self.ai_client.clone(),
                     self.config.clone(),
                     self.active_doc_ai_excluded.clone(),
                     self.secret_store.clone(),
