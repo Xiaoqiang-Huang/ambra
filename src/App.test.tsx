@@ -282,6 +282,6 @@ describe("App 3-pane Luminous Glass shell", () => {
       expect.any(Function),
     );
     unmount();
-    expect(unlisten).toHaveBeenCalledTimes(1);
+    expect(unlisten).toHaveBeenCalledTimes(3);
   });
 });

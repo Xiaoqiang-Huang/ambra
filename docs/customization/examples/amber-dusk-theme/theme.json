@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "amber-dusk",
+  "name": "琥珀暮色（示例）",
+  "author": "Ambra",
+  "version": "1.0.0",
+  "base": "dark",
+  "tokens": {
+    "--lg-canvas": "#0E1117",
+    "--lg-paper": "#161B24",
+    "--lg-sidebar": "#11151E",
+    "--lg-surface-2": "#1D2432",
+    "--lg-accent": "#E69B3A",
+    "--lg-ink": "#F2EDE4",
+    "--lg-muted": "#9AA4B5"
+  },
+  "css": "theme.css"
+}

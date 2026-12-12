@@ -19,7 +19,7 @@ import { useMemoryStore } from "../../stores/memoryStore";
 import { usePetStore } from "../../stores/petStore";
 import { DesktopPetWidget } from "./DesktopPetWidget";
 
-describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
+describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance entry", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
     mockListen.mockReset();
@@ -29,7 +29,7 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     useMemoryStore.getState().reset();
   });
 
-  it("switches to Anime theme (data-theme='anime') and routes ?window=desktop-pet", () => {
+  it("opens appearance settings from the palette button and routes ?window=desktop-pet", () => {
     expect(detectAppRoute("?window=desktop-pet", "")).toBe("desktop-pet");
     expect(detectAppRoute("", "#/desktop-pet")).toBe("desktop-pet");
 
@@ -38,10 +38,11 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     expect(workbench).toHaveAttribute("data-theme", "light");
     expect(screen.getByTestId("desktop-pet-minimized")).toBeInTheDocument();
 
-    // Switching to Anime theme activates data-theme="anime" and expands Ambra-chan!
-    fireEvent.click(screen.getByLabelText("切换动漫主题"));
-    expect(workbench).toHaveAttribute("data-theme", "anime");
-    expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
+    // The palette button jumps straight into Settings → 外观与主题
+    fireEvent.click(screen.getByLabelText("外观与主题"));
+    expect(workbench).toHaveAttribute("data-active-tab", "settings");
+    expect(screen.getByTestId("appearance-theme-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("model-slots-panel")).toBeNull();
 
     // Toggle Zen Focus Mode (Ctrl+Shift+Z) and Left/Right pane resizer double-click reset
     fireEvent.keyDown(window, { key: "Z", ctrlKey: true, shiftKey: true });
@@ -54,19 +55,20 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     fireEvent.doubleClick(screen.getByLabelText("调整右侧陪伴舱宽度"));
 
     // Toggle pet visibility via Left Wing cat button
-    fireEvent.click(screen.getByLabelText("显示或隐藏动漫桌宠"));
-    expect(screen.queryByTestId("desktop-pet-widget")).toBeNull();
-    fireEvent.click(screen.getByLabelText("显示或隐藏动漫桌宠"));
+    fireEvent.click(screen.getByLabelText("显示或隐藏桌宠"));
+    expect(screen.queryByTestId("desktop-pet-minimized")).toBeNull();
+    fireEvent.click(screen.getByLabelText("显示或隐藏桌宠"));
     expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText("切换动漫主题"));
-    expect(workbench).toHaveAttribute("data-theme", "light");
+    // Clicking the settings nav item resets the section filter to "all"
+    fireEvent.click(screen.getByRole("button", { name: "系统设置" }));
+    expect(screen.getByTestId("model-slots-panel")).toBeInTheDocument();
     unmount();
 
-    render(<App initialRoute="desktop-pet" initialTheme="anime" />);
+    render(<App initialRoute="desktop-pet" initialTheme="dark" />);
     expect(screen.getByTestId("desktop-pet-standalone")).toHaveAttribute(
       "data-theme",
-      "anime",
+      "dark",
     );
   });
 
@@ -105,25 +107,33 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
 
     const onNavigateTab = vi.fn();
     usePetStore.getState().setMinimized(false);
-    render(<DesktopPetWidget theme="anime" onNavigateTab={onNavigateTab} />);
+    render(<DesktopPetWidget theme="dark" onNavigateTab={onNavigateTab} />);
 
     await waitFor(() => expect(handlers.has("pet:express")).toBe(true));
 
-    // 1. Head-pat & cheek-poke raise affinity
+    // 1. Head-pat & cheek-poke raise affinity; basketball pose follows the emotion
     const initialAffinity = usePetStore.getState().affinity;
-    fireEvent.click(screen.getByLabelText("摸摸琥珀酱的头"));
+    fireEvent.click(screen.getByLabelText("摸头打气"));
     expect(usePetStore.getState().affinity).toBe(initialAffinity + 2);
-    expect(screen.getByTestId("ambra-anime-avatar")).toHaveAttribute(
+    expect(screen.getByTestId("ambra-builtin-avatar")).toHaveAttribute(
       "data-emotion",
       "happy",
     );
+    expect(screen.getByTestId("mascot-basketball")).toHaveAttribute("data-anim", "is-spin");
 
     fireEvent.click(screen.getByTestId("pet-hit-body"));
     expect(usePetStore.getState().affinity).toBe(initialAffinity + 3);
-    expect(screen.getByTestId("ambra-anime-avatar")).toHaveAttribute(
+    expect(screen.getByTestId("ambra-builtin-avatar")).toHaveAttribute(
       "data-emotion",
       "shy",
     );
+    expect(screen.getByTestId("mascot-basketball")).toHaveAttribute("data-anim", "is-hug");
+
+    fireEvent.click(screen.getByTestId("pet-hit-head"));
+    expect(usePetStore.getState().affinity).toBe(initialAffinity + 5);
+    fireEvent.click(screen.getByLabelText("传球律动"));
+    expect(usePetStore.getState().affinity).toBe(initialAffinity + 6);
+    expect(screen.getByTestId("desktop-pet-bubble").textContent).not.toBe("");
 
     // 2. Reacts to Pi Agent pet_express & memory:candidates-updated -> clickable navigation
     act(() => {
@@ -177,7 +187,7 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     // 5. Quick Capture, Quick Chat, Today Diary, Pomodoro start/pause, Pi tool events & Minimize/Restore
     fireEvent.click(screen.getByLabelText("桌宠记闪念"));
     fireEvent.change(screen.getByLabelText("桌宠快速记闪念"), {
-      target: { value: "琥珀酱记录的灵感" },
+      target: { value: "桌宠记录的灵感" },
     });
     mockInvoke.mockImplementationOnce(async () => ({
       path: "Inbox/QuickCapture-2026-12-12.md",
@@ -191,8 +201,8 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
     });
 
     fireEvent.click(screen.getByLabelText("桌宠快聊"));
-    fireEvent.change(screen.getByLabelText("向琥珀酱发送快聊"), {
-      target: { value: "你好琥珀酱" },
+    fireEvent.change(screen.getByLabelText("向桌宠发送快聊"), {
+      target: { value: "你好呀" },
     });
     fireEvent.click(screen.getByLabelText("提交桌宠输入"));
 
@@ -253,7 +263,7 @@ describe("Anime UI Theme & Interactive Desktop Pet (琥珀酱 + l2d)", () => {
 
     fireEvent.click(screen.getByLabelText("最小化桌宠"));
     expect(screen.getByTestId("desktop-pet-minimized")).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("唤醒琥珀酱动漫桌宠"));
+    fireEvent.click(screen.getByLabelText("唤醒桌宠"));
     expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
   });
 });
