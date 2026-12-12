@@ -1,6 +1,8 @@
 pub mod commands;
+pub mod scheduler;
 pub mod secrets;
 pub mod state;
+pub mod tray;
 
 use std::path::PathBuf;
 
@@ -51,8 +53,10 @@ pub fn run() {
             let paths = resolve_runtime_paths(app);
             let app_state = AppState::load_or_init(paths)?;
 
-            let configured_vault =
-                tauri::async_runtime::block_on(async { app_state.get_config().await.vault_path });
+            let (configured_vault, global_shortcut) = tauri::async_runtime::block_on(async {
+                let cfg = app_state.get_config().await;
+                (cfg.vault_path, cfg.global_capture_shortcut)
+            });
             if let Some(vault_path_str) = configured_vault {
                 let vault_path = PathBuf::from(&vault_path_str);
                 if vault_path.is_dir() {
@@ -66,8 +70,11 @@ pub fn run() {
             }
 
             app.manage(app_state);
+            tray::setup_tray(app)?;
+            tray::register_global_capture_shortcut(app, &global_shortcut);
             Ok(())
         })
+        .on_window_event(tray::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             app_health,
             commands::settings::settings_get,

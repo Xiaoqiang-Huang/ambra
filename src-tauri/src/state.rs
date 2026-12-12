@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex};
 use ambra_ai::{AiClient, HttpAiClient};
 use ambra_companion::CompanionRuntime;
 use ambra_core::config::compute_vault_id;
-use ambra_core::dto::{AppHealthDto, BudgetBucket, VaultIndexUpdatedPayload, VaultInfo};
+use ambra_core::dto::{
+    AppHealthDto, BudgetBucket, BudgetStatusDto, ScreenCacheStatsDto, ScreenSenseRunState,
+    ScreenSenseStatusDto, VaultIndexUpdatedPayload, VaultInfo,
+};
 use ambra_core::{validate_cache_isolation, AiProviderKind, AmbraError, AppConfig, AppPaths};
 use ambra_db::repos::vault_repo::{DocChunkInput, DocLinkInput, UpsertDocumentInput};
 use ambra_db::DbHandle;
@@ -15,8 +18,8 @@ use ambra_vault::{
     VaultWatcherHandle,
 };
 use ambra_vision::VisionStateService;
-use chrono::Local;
-use tauri::Emitter;
+use chrono::{DateTime, Duration as ChronoDuration, Local, Utc};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::AbortHandle;
 
@@ -125,6 +128,7 @@ pub struct ActiveVaultRuntime {
     pub vault: VaultEngine,
     pub watcher_handle: Arc<Mutex<Option<VaultWatcherHandle>>>,
     pub watcher_task: Option<AbortHandle>,
+    pub scheduler_task: Option<AbortHandle>,
 }
 
 impl std::fmt::Debug for ActiveVaultRuntime {
@@ -135,12 +139,16 @@ impl std::fmt::Debug for ActiveVaultRuntime {
             .field("db_path", &self.db_path)
             .field("screen_cache_dir", &self.screen_cache_dir)
             .field("has_watcher_task", &self.watcher_task.is_some())
+            .field("has_scheduler_task", &self.scheduler_task.is_some())
             .finish()
     }
 }
 
 impl ActiveVaultRuntime {
     pub fn shutdown(&mut self) {
+        if let Some(abort) = self.scheduler_task.take() {
+            abort.abort();
+        }
         if let Some(abort) = self.watcher_task.take() {
             abort.abort();
         }
@@ -159,6 +167,7 @@ pub struct AppState {
     pub turn_registry: Arc<TurnRegistry>,
     pub active_doc_path: Arc<RwLock<Option<String>>>,
     pub active_doc_ai_excluded: Arc<AtomicBool>,
+    pub screen_paused_until: Arc<RwLock<Option<DateTime<Utc>>>>,
     pub screen_reader: Arc<VisionStateService>,
     pub companion: Arc<CompanionRuntime>,
     pub ai_client: Arc<dyn AiClient>,
@@ -187,6 +196,7 @@ impl AppState {
             turn_registry: Arc::new(TurnRegistry::new()),
             active_doc_path: Arc::new(RwLock::new(None)),
             active_doc_ai_excluded: Arc::new(AtomicBool::new(false)),
+            screen_paused_until: Arc::new(RwLock::new(None)),
             screen_reader,
             companion,
             ai_client,
@@ -404,6 +414,15 @@ impl AppState {
             }
         });
 
+        let scheduler_task = crate::scheduler::spawn_vault_scheduler(
+            db.clone(),
+            self.config.clone(),
+            self.companion.clone(),
+            self.ai_client.clone(),
+            self.secret_store.clone(),
+            app_handle.cloned(),
+        );
+
         let runtime = ActiveVaultRuntime {
             vault_id: vault_id.clone(),
             root_path: canonical_root.clone(),
@@ -413,6 +432,7 @@ impl AppState {
             vault,
             watcher_handle: Arc::new(Mutex::new(Some(watcher_handle))),
             watcher_task: Some(watcher_join.abort_handle()),
+            scheduler_task: Some(scheduler_task),
         };
 
         {
@@ -488,6 +508,110 @@ impl AppState {
             Some(config.budgets.daily_embedding_limit),
         )
         .await
+    }
+
+    pub async fn pause_screen_sense(
+        &self,
+        minutes: Option<u32>,
+        app_handle: Option<&AppHandle>,
+    ) -> Result<ScreenSenseStatusDto, AmbraError> {
+        let until = match minutes {
+            Some(m) if m > 0 => Utc::now() + ChronoDuration::minutes(i64::from(m)),
+            _ => {
+                let tomorrow = Local::now().date_naive() + ChronoDuration::days(1);
+                let midnight = tomorrow
+                    .and_hms_opt(0, 0, 0)
+                    .expect("valid midnight NaiveDateTime");
+                midnight
+                    .and_local_timezone(Local)
+                    .earliest()
+                    .map(|dt| dt.with_timezone(&Utc))
+                    .unwrap_or_else(|| Utc::now() + ChronoDuration::hours(12))
+            }
+        };
+        {
+            let mut guard = self.screen_paused_until.write().await;
+            *guard = Some(until);
+        }
+        let status = self.build_screen_sense_status().await;
+        if let Some(handle) = app_handle {
+            let _ = handle.emit("screen:status-changed", status.clone());
+        }
+        Ok(status)
+    }
+
+    pub async fn resume_screen_sense(
+        &self,
+        app_handle: Option<&AppHandle>,
+    ) -> Result<ScreenSenseStatusDto, AmbraError> {
+        {
+            let mut guard = self.screen_paused_until.write().await;
+            *guard = None;
+        }
+        let status = self.build_screen_sense_status().await;
+        if let Some(handle) = app_handle {
+            let _ = handle.emit("screen:status-changed", status.clone());
+        }
+        Ok(status)
+    }
+
+    pub async fn build_screen_sense_status(&self) -> ScreenSenseStatusDto {
+        let config = self.get_config().await;
+        let paused_until_dt = *self.screen_paused_until.read().await;
+        let now = Utc::now();
+        let active_pause = paused_until_dt.filter(|dt| *dt > now);
+
+        let state = if !config.screen_sense.enabled {
+            ScreenSenseRunState::Off
+        } else if active_pause.is_some() {
+            ScreenSenseRunState::Paused
+        } else {
+            ScreenSenseRunState::Active
+        };
+
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let budget = if let Some(runtime) = self.active_vault.read().await.as_ref() {
+            runtime
+                .db
+                .budget()
+                .get_usage(
+                    today.clone(),
+                    BudgetBucket::ScreenVlm,
+                    config.screen_sense.daily_vlm_budget,
+                )
+                .await
+                .unwrap_or(BudgetStatusDto {
+                    date: today,
+                    bucket: BudgetBucket::ScreenVlm,
+                    calls_used: 0,
+                    limit: config.screen_sense.daily_vlm_budget,
+                    tokens_in: 0,
+                    tokens_out: 0,
+                })
+        } else {
+            BudgetStatusDto {
+                date: today,
+                bucket: BudgetBucket::ScreenVlm,
+                calls_used: 0,
+                limit: config.screen_sense.daily_vlm_budget,
+                tokens_in: 0,
+                tokens_out: 0,
+            }
+        };
+
+        ScreenSenseStatusDto {
+            enabled: config.screen_sense.enabled,
+            paused_until: active_pause.map(|dt| dt.to_rfc3339()),
+            state,
+            active_app: None,
+            cache_stats: ScreenCacheStatsDto {
+                bytes_used: 0,
+                file_count: 0,
+                max_bytes: u64::from(config.screen_sense.ring_max_mb) * 1024 * 1024,
+            },
+            budget,
+            storage_mode: config.screen_sense.storage_mode,
+        }
     }
 
     pub async fn health(&self) -> AppHealthDto {

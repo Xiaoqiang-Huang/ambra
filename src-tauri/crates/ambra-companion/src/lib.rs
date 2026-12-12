@@ -3,7 +3,9 @@ pub mod cadence;
 pub mod council;
 pub mod loops;
 pub mod mood;
+pub mod proactive;
 pub mod prompts;
+pub mod rumination;
 pub mod state;
 
 pub use blackboard::{
@@ -26,11 +28,16 @@ pub use mood::{
     apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
     BASELINE_AROUSAL, BASELINE_VALENCE, MOOD_DAMPING_FACTOR, MOOD_DECAY_RATE_PER_HOUR,
 };
+pub use proactive::{
+    is_in_quiet_hours, parse_hh_mm, ProactivePulseEngine, ProactivePulseOptions, PulseDecision,
+    PulseSuppressionReason, FLOW_PROTECTION_FOCUS_THRESHOLD, PROACTIVE_TRIGGER_THRESHOLD,
+};
 pub use prompts::{
     build_companion_system_prompt, build_fast_path_system_prompt, build_roundtable_role_prompt,
     inner_mind_role_label, relation_mode_label, sanitize_citations, sanitize_inline_citations,
     sanitize_turn_output, strip_sycophancy_prefix,
 };
+pub use rumination::{NightRuminationEngine, RuminationOutcome};
 pub use state::CompanionRuntime;
 
 #[cfg(test)]
