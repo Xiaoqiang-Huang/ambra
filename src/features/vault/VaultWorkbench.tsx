@@ -50,7 +50,7 @@ import { BacklinksPanel } from "./BacklinksPanel";
 import { OutlinePanel } from "./OutlinePanel";
 
 export interface VaultWorkbenchProps {
-  theme?: "light" | "dark" | "anime";
+  theme?: "light" | "dark";
   zenMode?: boolean;
   onToggleZenMode?: () => void;
   cabinCollapsed?: boolean;

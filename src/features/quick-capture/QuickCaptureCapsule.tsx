@@ -7,7 +7,7 @@ import {
   quickCaptureSave,
 } from "../../lib/ipc";
 
-export type QuickCaptureTheme = "light" | "dark" | "anime";
+export type QuickCaptureTheme = "light" | "dark";
 
 export interface QuickCaptureCapsuleProps {
   theme: QuickCaptureTheme;

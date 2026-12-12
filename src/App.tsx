@@ -23,6 +23,7 @@ import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
 import { DesktopPetWidget } from "./features/pet";
 import { QuickCaptureCapsule } from "./features/quick-capture";
 import { SettingsWorkbench } from "./features/settings";
+import type { SettingsSectionFilter } from "./features/settings/SettingsWorkbench";
 import { ActivityTimeline } from "./features/timeline";
 import {
   FileTree,
@@ -32,10 +33,12 @@ import {
   VaultWorkbench,
 } from "./features/vault";
 import type { ScreenSenseStatusDto } from "./lib/types";
+import { listenAmbraEvent, settingsGet } from "./lib/ipc";
 import { useMemoryStore } from "./stores/memoryStore";
 import { usePetStore } from "./stores/petStore";
 import { useScreenSenseStore } from "./stores/screenSenseStore";
 import { useSettingsStore } from "./stores/settingsStore";
+import { useThemeStore } from "./stores/themeStore";
 import { useVaultStore } from "./stores/vaultStore";
 import "./styles/luminous-glass.css";
 
@@ -48,7 +51,7 @@ export type AmbraNavTab =
   | "settings";
 
 export type CabinMode = "expanded" | "ribbon" | "collapsed";
-export type AmbraTheme = "light" | "dark" | "anime";
+export type AmbraTheme = "light" | "dark";
 export type AppRoute = "main" | "quick-capture" | "desktop-pet";
 
 export interface CenterViewSlotContext {
@@ -191,6 +194,8 @@ export function App({
     initialOnboardingCompleted ?? true,
   );
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSectionFilter>("all");
   const [pendingSearchQuery, setPendingSearchQuery] = useState<
     string | undefined
   >(undefined);
@@ -201,6 +206,56 @@ export function App({
   const setPetMinimized = usePetStore((s) => s.setMinimized);
 
   const route = initialRoute ?? detectAppRoute();
+
+  // Follow the shared theme store (custom theme packs, system mode, live designer preview).
+  useEffect(
+    () =>
+      useThemeStore.subscribe((state, prev) => {
+        if (state.revision !== prev.revision) {
+          setTheme(state.resolved);
+        }
+      }),
+    [],
+  );
+
+  // Cross-window sync: theme / pet character changes broadcast by the backend, plus initial
+  // appearance load for the lightweight quick-capture and desktop-pet windows.
+  useEffect(() => {
+    if (!autoBootstrap) return undefined;
+    let cancelled = false;
+    const stops: Array<() => void> = [];
+    const keep = (p: Promise<() => void>) => {
+      p.then((stop) => {
+        if (cancelled) stop();
+        else stops.push(stop);
+      }).catch(() => undefined);
+    };
+    keep(
+      listenAmbraEvent("theme:changed", (ev) => {
+        void useThemeStore.getState().syncFromConfig(ev);
+      }),
+    );
+    keep(
+      listenAmbraEvent("pet:character-changed", (ev) => {
+        void usePetStore
+          .getState()
+          .syncCharacterFromConfig({ petCharacterId: ev.characterId });
+      }),
+    );
+    if (route === "quick-capture" || route === "desktop-pet") {
+      settingsGet()
+        .then(async (cfg) => {
+          if (cancelled || !cfg) return;
+          await useThemeStore.getState().syncFromConfig(cfg);
+          await usePetStore.getState().syncCharacterFromConfig(cfg);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+      for (const stop of stops) stop();
+    };
+  }, [autoBootstrap, route]);
 
   useEffect(() => {
     if (!autoBootstrap || route === "quick-capture" || route === "desktop-pet") {
@@ -218,13 +273,8 @@ export function App({
         if (initialOnboardingCompleted === undefined) {
           setOnboardingDone(cfg.onboardingCompleted);
         }
-        if (
-          cfg.theme === "light" ||
-          cfg.theme === "dark" ||
-          cfg.theme === "anime"
-        ) {
-          setTheme(cfg.theme);
-        }
+        await useThemeStore.getState().syncFromConfig(cfg);
+        await usePetStore.getState().syncCharacterFromConfig(cfg);
         if (cfg.vaultPath) {
           await useVaultStore
             .getState()
@@ -366,27 +416,14 @@ export function App({
   }, [route, toggleZenMode]);
 
   const toggleTheme = () => {
-    setTheme((prev) => {
-      const next: AmbraTheme = prev === "light" ? "dark" : "light";
-      if (useSettingsStore.getState().config) {
-        void useSettingsStore.getState().updateSettings({ theme: next });
-      }
-      return next;
-    });
+    const next: AmbraTheme = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    void useThemeStore.getState().applyMode(next);
   };
 
-  const toggleAnimeTheme = () => {
-    setTheme((prev) => {
-      const next: AmbraTheme = prev === "anime" ? "light" : "anime";
-      if (next === "anime") {
-        setPetVisible(true);
-        setPetMinimized(false);
-      }
-      if (useSettingsStore.getState().config) {
-        void useSettingsStore.getState().updateSettings({ theme: next });
-      }
-      return next;
-    });
+  const openAppearanceSettings = () => {
+    setSettingsSection("appearance");
+    setActiveTab("settings");
   };
 
   if (route === "quick-capture") {
@@ -440,7 +477,9 @@ export function App({
       }
       return (
         <SettingsWorkbench
+          key={settingsSection}
           theme={theme}
+          initialSection={settingsSection}
           onThemeChange={(nextTheme) => setTheme(nextTheme)}
         />
       );
@@ -584,7 +623,10 @@ export function App({
               type="button"
               className={`ambra-nav-item${activeTab === item.id ? " is-active" : ""}`}
               aria-current={activeTab === item.id ? "page" : undefined}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => {
+                if (item.id === "settings") setSettingsSection("all");
+                setActiveTab(item.id);
+              }}
             >
               {item.icon}
               <span className="ambra-nav-label">{item.label}</span>
@@ -622,22 +664,18 @@ export function App({
             </button>
             <button
               type="button"
-              className={`ambra-icon-btn${theme === "anime" ? " is-active" : ""}`}
-              aria-label="切换动漫主题"
-              title={
-                theme === "anime"
-                  ? "退出次元樱珀动漫主题"
-                  : "切换至次元樱珀动漫主题 (Anime)"
-              }
-              onClick={toggleAnimeTheme}
+              className={`ambra-icon-btn${activeTab === "settings" && settingsSection === "appearance" ? " is-active" : ""}`}
+              aria-label="外观与主题"
+              title="外观与主题（自定义主题 / 桌宠角色）"
+              onClick={openAppearanceSettings}
             >
               <Palette size={15} />
             </button>
             <button
               type="button"
               className={`ambra-icon-btn${petVisible ? " is-active" : ""}`}
-              aria-label="显示或隐藏动漫桌宠"
-              title={petVisible ? "隐藏琥珀酱桌宠" : "召唤琥珀酱动漫桌宠"}
+              aria-label="显示或隐藏桌宠"
+              title={petVisible ? "隐藏桌宠" : "召唤桌宠"}
               onClick={() => {
                 if (petVisible) {
                   setPetVisible(false);

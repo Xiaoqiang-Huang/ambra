@@ -1,4 +1,15 @@
 import { create } from "zustand";
+import {
+  customizationOpenDir,
+  formatAmbraError,
+  petApply,
+  petCreateFromImages,
+  petDelete,
+  petInstallFromDir,
+  petList,
+  petWriteTemplate,
+} from "../lib/ipc";
+import type { AppConfig, PetCreateRequest, PetPackDto } from "../lib/types";
 
 export type PetEmotion =
   | "idle"
@@ -32,18 +43,50 @@ export const LIVE2D_PRESET_MODELS: Live2DPresetModel[] = [
   },
 ];
 
+export const PET_EMOTIONS: PetEmotion[] = [
+  "idle",
+  "happy",
+  "thinking",
+  "working",
+  "shy",
+  "focus",
+  "sleepy",
+];
+
+/** Display name of the original built-in desktop pet. */
+export const BUILTIN_PET_NAME = "练习生阿坤";
+export const BUILTIN_GREETING = `嗨~ 我是${BUILTIN_PET_NAME}！摸头打气或点下方按钮试试吧 🏀`;
+
 const PAT_LINES = [
-  "嘿嘿，头顶暖暖的~ 今天写笔记也很认真呢！",
-  "琥珀酱能量满格 ✨ 有什么灵感随时告诉我哦~",
-  "摸头收到！我会一直守着你的本地记忆宫殿~",
-  "呜哇~ 发型要乱掉啦，不过羁绊值 +2 哟！",
+  "今天也来投进几篇好笔记吧！🏀",
+  "打气收到！状态拉满，准备上场~",
+  "运球、投篮、记笔记，节奏刚刚好！",
+  "嘿嘿，被摸头啦~ 羁绊值 +2！",
 ];
 
 const POKE_LINES = [
-  "噗…别戳脸颊啦，我正在帮你盯紧待办循环呢 >_<",
-  "唔！戳我干嘛，要不要一起开个 25 分钟番茄钟？",
-  "被你发现了~ 点击下方『闪念』可以一秒记下想法哦！",
+  "别戳啦~ 我正抱着篮球帮你盯紧待办循环呢 >_<",
+  "唔！要不要一起来一场 25 分钟专注投篮？",
+  "被你发现了~ 点下方『闪念』可以一秒记下想法哦！",
 ];
+
+const PASS_LINES = [
+  "接球！传球律动走起~ 🏀",
+  "一个漂亮的击地传球，灵感全部接住！",
+  "跟着节拍运个球，今天的笔记也很有节奏！",
+];
+
+function pickLine(custom: string[] | undefined, fallback: string[], seed: number): string {
+  const pool = custom && custom.length > 0 ? custom : fallback;
+  return pool[Math.abs(seed) % pool.length];
+}
+
+export function findActiveCharacter(
+  state: Pick<PetStoreState, "characterId" | "characters">,
+): PetPackDto | null {
+  if (!state.characterId) return null;
+  return state.characters.find((c) => c.manifest.id === state.characterId) ?? null;
+}
 
 function loadSavedAffinity(): number {
   try {
@@ -76,6 +119,11 @@ export interface PetStoreState {
   focusRunning: boolean;
   focusRemainingSec: number;
   completedPomodoros: number;
+  /** Installed custom character id (`null` = built-in character). */
+  characterId: string | null;
+  characters: PetPackDto[];
+  charactersLoading: boolean;
+  characterError: string | null;
 
   setVisible: (visible: boolean) => void;
   setMinimized: (minimized: boolean) => void;
@@ -90,11 +138,22 @@ export interface PetStoreState {
   ) => void;
   patHead: (activeNoteTitle?: string) => void;
   pokeCheek: () => void;
+  passBall: () => void;
   addAffinity: (delta: number) => void;
   startFocus: (minutes?: number) => void;
   pauseFocus: () => void;
   resetFocus: (minutes?: number) => void;
   tickFocus: () => boolean;
+  loadCharacters: () => Promise<PetPackDto[]>;
+  syncCharacterFromConfig: (
+    cfg: Partial<Pick<AppConfig, "petCharacterId">>,
+  ) => Promise<void>;
+  applyCharacter: (id: string | null) => Promise<boolean>;
+  installCharacterFromDir: (path: string) => Promise<PetPackDto | null>;
+  createCharacter: (req: PetCreateRequest) => Promise<PetPackDto | null>;
+  deleteCharacter: (id: string) => Promise<boolean>;
+  writeCharacterTemplate: () => Promise<string | null>;
+  openCharacterDir: () => Promise<void>;
   reset: () => void;
 }
 
@@ -108,12 +167,16 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
   live2dModelUrl: LIVE2D_PRESET_MODELS[0].url,
   emotion: "idle",
   motion: "none",
-  bubbleText: "嗨~ 我是琥珀酱！摸摸头或点下方按钮试试吧 ✨",
+  bubbleText: BUILTIN_GREETING,
   bubbleTargetTab: null,
   affinity: typeof window !== "undefined" ? loadSavedAffinity() : 14,
   focusRunning: false,
   focusRemainingSec: DEFAULT_FOCUS_SEC,
   completedPomodoros: 0,
+  characterId: null,
+  characters: [],
+  charactersLoading: false,
+  characterError: null,
 
   setVisible: (visible) => set({ visible }),
   setMinimized: (minimized) => set({ minimized }),
@@ -124,7 +187,7 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
       bubbleText:
         avatarEngine === "live2d"
           ? "已切换至开源 l2d (Live2D) 渲染引擎~"
-          : "已切换回零延迟原生『琥珀酱』互动立绘~",
+          : `已切换回零延迟内置『${BUILTIN_PET_NAME}』互动立绘~`,
     }),
   setLive2dModelUrl: (live2dModelUrl) => set({ live2dModelUrl }),
 
@@ -147,10 +210,10 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     const state = get();
     const nextAffinity = state.affinity + 2;
     saveAffinity(nextAffinity);
-    const idx = nextAffinity % PAT_LINES.length;
+    const lines = findActiveCharacter(state)?.manifest.lines;
     const line = activeNoteTitle
-      ? `正在陪你写《${activeNoteTitle}》~ 摸头能量 +2 ✨`
-      : PAT_LINES[idx];
+      ? `正在陪你写《${activeNoteTitle}》~ 打气能量 +2 🏀`
+      : pickLine(lines?.pat ?? lines?.idle, PAT_LINES, nextAffinity);
     set({
       affinity: nextAffinity,
       emotion: "happy",
@@ -164,12 +227,26 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     const state = get();
     const nextAffinity = state.affinity + 1;
     saveAffinity(nextAffinity);
-    const idx = nextAffinity % POKE_LINES.length;
+    const lines = findActiveCharacter(state)?.manifest.lines;
     set({
       affinity: nextAffinity,
       emotion: "shy",
       motion: "wave",
-      bubbleText: POKE_LINES[idx],
+      bubbleText: pickLine(lines?.poke ?? lines?.idle, POKE_LINES, nextAffinity),
+      bubbleTargetTab: null,
+    });
+  },
+
+  passBall: () => {
+    const state = get();
+    const nextAffinity = state.affinity + 1;
+    saveAffinity(nextAffinity);
+    const lines = findActiveCharacter(state)?.manifest.lines;
+    set({
+      affinity: nextAffinity,
+      emotion: "happy",
+      motion: "sparkle",
+      bubbleText: pickLine(lines?.idle, PASS_LINES, nextAffinity),
       bubbleTargetTab: null,
     });
   },
@@ -185,7 +262,7 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
             : DEFAULT_FOCUS_SEC,
       emotion: "focus",
       motion: "nod",
-      bubbleText: "戴上专注眼镜啦 👓 接下来 25 分钟一起沉浸推进吧！",
+      bubbleText: "专注 25 分钟，稳稳命中！🏀",
       bubbleTargetTab: null,
     })),
 
@@ -227,6 +304,113 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     return false;
   },
 
+  loadCharacters: async () => {
+    set({ charactersLoading: true, characterError: null });
+    try {
+      const characters = (await petList()) ?? [];
+      set({ characters, charactersLoading: false });
+      return characters;
+    } catch (err) {
+      set({ charactersLoading: false, characterError: formatAmbraError(err).message });
+      return get().characters;
+    }
+  },
+
+  syncCharacterFromConfig: async (cfg) => {
+    const id = cfg.petCharacterId ?? null;
+    if (!id) {
+      set({ characterId: null });
+      return;
+    }
+    const characters = await get().loadCharacters();
+    const found = characters.find((c) => c.manifest.id === id);
+    const greeting = found?.manifest.lines?.greeting;
+    set({
+      characterId: found ? id : null,
+      ...(found
+        ? {
+            emotion: "idle" as PetEmotion,
+            motion: "none" as PetMotion,
+            bubbleText: pickLine(greeting, [`嗨~ 我是${found.manifest.name}！`], 0),
+          }
+        : {}),
+    });
+  },
+
+  applyCharacter: async (id) => {
+    set({ characterError: null });
+    try {
+      await petApply(id);
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return false;
+    }
+    if (id === null) {
+      set({ characterId: null, bubbleText: BUILTIN_GREETING, emotion: "idle", motion: "none" });
+    } else {
+      await get().syncCharacterFromConfig({ petCharacterId: id });
+    }
+    return true;
+  },
+
+  installCharacterFromDir: async (path) => {
+    set({ characterError: null });
+    try {
+      const pack = await petInstallFromDir(path);
+      await get().loadCharacters();
+      return pack;
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  createCharacter: async (req) => {
+    set({ characterError: null });
+    try {
+      const pack = await petCreateFromImages(req);
+      await get().loadCharacters();
+      return pack;
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  deleteCharacter: async (id) => {
+    set({ characterError: null });
+    try {
+      await petDelete(id);
+      if (get().characterId === id) {
+        set({ characterId: null, bubbleText: BUILTIN_GREETING });
+      }
+      await get().loadCharacters();
+      return true;
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return false;
+    }
+  },
+
+  writeCharacterTemplate: async () => {
+    try {
+      const dir = await petWriteTemplate();
+      if (dir) await customizationOpenDir("templates").catch(() => undefined);
+      return dir;
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  openCharacterDir: async () => {
+    try {
+      await customizationOpenDir("pets");
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+    }
+  },
+
   reset: () =>
     set({
       visible: true,
@@ -236,11 +420,15 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
       live2dModelUrl: LIVE2D_PRESET_MODELS[0].url,
       emotion: "idle",
       motion: "none",
-      bubbleText: "嗨~ 我是琥珀酱！摸摸头或点下方按钮试试吧 ✨",
+      bubbleText: BUILTIN_GREETING,
       bubbleTargetTab: null,
       affinity: 14,
       focusRunning: false,
       focusRemainingSec: DEFAULT_FOCUS_SEC,
       completedPomodoros: 0,
+      characterId: null,
+      characters: [],
+      charactersLoading: false,
+      characterError: null,
     }),
 }));

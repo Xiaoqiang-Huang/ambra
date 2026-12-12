@@ -30,7 +30,7 @@ const ambraHighlightStyle = HighlightStyle.define([
   { tag: tags.meta, color: "var(--lg-muted, #6e675f)" },
 ]);
 
-export function createAmbraTheme(theme: "light" | "dark" | "anime"): Extension {
+export function createAmbraTheme(theme: "light" | "dark"): Extension {
   return EditorView.theme(
     {
       "&": {
@@ -67,7 +67,7 @@ export interface EditorCompartments {
 
 export interface CreateEditorExtensionsOptions {
   viewMode: Exclude<EditorViewMode, "reading">;
-  theme: "light" | "dark" | "anime";
+  theme: "light" | "dark";
   getAllNotePaths: () => string[];
   onOpenWikilink?: (target: string) => void;
   getSaveAttachment?: () => SaveAttachmentFn | undefined;

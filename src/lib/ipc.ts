@@ -15,6 +15,7 @@ import type {
   ChatSessionDto,
   CompanionRelationMode,
   CompanionStateDto,
+  CustomizationDirKind,
   DailyDraftResult,
   DeepPartial,
   DocumentDetail,
@@ -28,6 +29,8 @@ import type {
   OpenLoopDto,
   PersonaDimension,
   PersonaMemoryDto,
+  PetCreateRequest,
+  PetPackDto,
   QuickCaptureReceipt,
   RenameReceipt,
   SaveAttachmentReceipt,
@@ -36,6 +39,9 @@ import type {
   ScreenSenseStatusDto,
   SearchHit,
   SearchMode,
+  ThemeManifest,
+  ThemeMode,
+  ThemePackDto,
   VaultGraph,
   VaultInfo,
   VaultNode,
@@ -405,7 +411,83 @@ export function bridgeRegenerateToken(): Promise<BridgeRegenerateTokenResult> {
   return invoke<BridgeRegenerateTokenResult>("bridge_regenerate_token");
 }
 
-/* ---------- 6. Typed Event Listeners ---------- */
+/* ---------- 6. Customization Packs (Themes & Pet Characters) ---------- */
+
+export function themeList(): Promise<ThemePackDto[]> {
+  return invoke<ThemePackDto[]>("theme_list");
+}
+
+export function themeInstallFromDir(srcPath: string): Promise<ThemePackDto> {
+  return invoke<ThemePackDto>("theme_install_from_dir", { srcPath });
+}
+
+export function themeSave(
+  manifest: ThemeManifest,
+  css?: string,
+  backgroundSrcPath?: string,
+): Promise<ThemePackDto> {
+  return invoke<ThemePackDto>("theme_save", {
+    manifest,
+    css: css ?? null,
+    backgroundSrcPath: backgroundSrcPath ?? null,
+  });
+}
+
+export function themeDelete(id: string): Promise<AppConfig> {
+  return invoke<AppConfig>("theme_delete", { id });
+}
+
+export function themeReadCss(id: string): Promise<string> {
+  return invoke<string>("theme_read_css", { id });
+}
+
+export function themeApply(
+  theme: ThemeMode,
+  customThemeId?: string | null,
+): Promise<AppConfig> {
+  return invoke<AppConfig>("theme_apply", {
+    theme,
+    customThemeId: customThemeId ?? null,
+  });
+}
+
+export function themeWriteTemplate(): Promise<string> {
+  return invoke<string>("theme_write_template");
+}
+
+export function petList(): Promise<PetPackDto[]> {
+  return invoke<PetPackDto[]>("pet_list");
+}
+
+export function petInstallFromDir(srcPath: string): Promise<PetPackDto> {
+  return invoke<PetPackDto>("pet_install_from_dir", { srcPath });
+}
+
+export function petCreateFromImages(
+  request: PetCreateRequest,
+): Promise<PetPackDto> {
+  return invoke<PetPackDto>("pet_create_from_images", { request });
+}
+
+export function petDelete(id: string): Promise<AppConfig> {
+  return invoke<AppConfig>("pet_delete", { id });
+}
+
+export function petApply(characterId: string | null): Promise<AppConfig> {
+  return invoke<AppConfig>("pet_apply", { characterId });
+}
+
+export function petWriteTemplate(): Promise<string> {
+  return invoke<string>("pet_write_template");
+}
+
+export function customizationOpenDir(
+  kind: CustomizationDirKind,
+): Promise<string> {
+  return invoke<string>("customization_open_dir", { kind });
+}
+
+/* ---------- 7. Typed Event Listeners ---------- */
 
 export function listenAmbraEvent<K extends keyof AmbraEventMap>(
   eventName: K,
@@ -479,5 +561,21 @@ export const ipc = {
   },
   events: {
     listen: listenAmbraEvent,
+  },
+  customization: {
+    themeList,
+    themeInstallFromDir,
+    themeSave,
+    themeDelete,
+    themeReadCss,
+    themeApply,
+    themeWriteTemplate,
+    petList,
+    petInstallFromDir,
+    petCreateFromImages,
+    petDelete,
+    petApply,
+    petWriteTemplate,
+    openDir: customizationOpenDir,
   },
 };

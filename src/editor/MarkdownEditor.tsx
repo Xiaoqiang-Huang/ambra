@@ -49,7 +49,7 @@ export interface MarkdownEditorProps {
   docPath: string;
   content: string;
   viewMode?: EditorViewMode;
-  theme?: "light" | "dark" | "anime";
+  theme?: "light" | "dark";
   measure?: EditorMeasureMode;
   allNotePaths?: string[];
   jumpToLine?: EditorJumpRequest | null;
