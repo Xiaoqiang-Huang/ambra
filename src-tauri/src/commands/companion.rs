@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use ambra_companion::council::RELATIONSHIP_PROFILE_SLOT;
 use ambra_companion::{
     list_and_expire_loops, parse_open_loop_status_filter, resolve_open_loop, CompanionOrchestrator,
     CompanionTurnInput, FastPathRouter, PetExpressPayload,
@@ -9,8 +10,9 @@ use ambra_core::config::RelationMode;
 use ambra_core::dto::{
     AssistantTurnPayload, CandidateStatus, ChatMessageDto, ChatSendMode, ChatSessionDto,
     ChatSessionMode, CompanionStateDto, MemoryCandidatesUpdatedPayload, MessageOrigin, OpenLoopDto,
-    OpenLoopStatus, QuickCaptureReceipt, SendMessageReceipt, TurnCancelledPayload,
-    TurnDeltaPayload, TurnErrorDetail, TurnErrorPayload, VaultIndexUpdatedPayload,
+    OpenLoopStatus, QuickCaptureReceipt, RelationshipProfileDto, SendMessageReceipt,
+    TurnCancelledPayload, TurnDeltaPayload, TurnErrorDetail, TurnErrorPayload,
+    VaultIndexUpdatedPayload,
 };
 use ambra_core::{new_prefixed_id, AiProviderKind, AmbraError};
 use ambra_db::repos::companion_repo::NewChatMessage;
@@ -202,6 +204,32 @@ pub async fn companion_resolve_loop(
 }
 
 #[tauri::command]
+pub async fn companion_record_pet_interaction(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    kind: String,
+) -> Result<CompanionStateDto, AmbraError> {
+    state
+        .companion_record_pet_interaction_with_sink(&kind, Some(&app), None)
+        .await
+}
+
+#[tauri::command]
+pub async fn companion_get_relationship_profile(
+    state: State<'_, AppState>,
+) -> Result<RelationshipProfileDto, AmbraError> {
+    state.companion_get_relationship_profile().await
+}
+
+#[tauri::command]
+pub async fn companion_save_relationship_profile(
+    state: State<'_, AppState>,
+    profile: RelationshipProfileDto,
+) -> Result<RelationshipProfileDto, AmbraError> {
+    state.companion_save_relationship_profile(profile).await
+}
+
+#[tauri::command]
 pub async fn quick_capture_save(
     state: State<'_, AppState>,
     app: AppHandle,
@@ -291,7 +319,14 @@ impl AppState {
             )));
         }
 
-        let decision = FastPathRouter::route(mode, &clean_text);
+        let current_mode = runtime
+            .db
+            .companion()
+            .get_state()
+            .await
+            .map(|s| s.relation_mode)
+            .unwrap_or(RelationMode::Twin);
+        let decision = FastPathRouter::route_with_policy(mode, current_mode, &clean_text);
         let user_origin = if decision.use_roundtable {
             MessageOrigin::Roundtable
         } else {
@@ -598,7 +633,90 @@ impl AppState {
         status: OpenLoopStatus,
     ) -> Result<(), AmbraError> {
         let runtime = self.require_active_vault().await?;
-        resolve_open_loop(&runtime.db.companion(), &loop_id, status).await
+        resolve_open_loop(&runtime.db.companion(), &loop_id, status).await?;
+        if status == OpenLoopStatus::Resolved {
+            let _ = runtime
+                .db
+                .companion()
+                .record_pet_interaction(0, 0.3, 0.8)
+                .await;
+        }
+        Ok(())
+    }
+
+    pub async fn companion_record_pet_interaction_with_sink(
+        &self,
+        kind: &str,
+        app_handle: Option<&AppHandle>,
+        event_sink: Option<&mpsc::UnboundedSender<CompanionTurnEvent>>,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let (delta_aff, delta_fam, delta_trust) = match kind.trim() {
+            "pat" => (2u32, 0.4, 0.2),
+            "poke" | "pass" => (1u32, 0.25, 0.1),
+            "pomodoro" => (10u32, 1.2, 1.0),
+            other => {
+                return Err(AmbraError::Validation(format!(
+                    "Unknown pet interaction kind '{other}'; expected pat, poke, pass, or pomodoro"
+                )));
+            }
+        };
+        let updated = runtime
+            .db
+            .companion()
+            .record_pet_interaction(delta_aff, delta_fam, delta_trust)
+            .await?;
+        emit_companion_event(
+            app_handle,
+            event_sink,
+            CompanionTurnEvent::StateUpdated(updated.clone()),
+        );
+        Ok(updated)
+    }
+
+    pub async fn companion_get_relationship_profile(
+        &self,
+    ) -> Result<RelationshipProfileDto, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let blocks = runtime.db.memory().get_core_blocks().await?;
+        let raw = blocks
+            .into_iter()
+            .find(|b| b.slot == RELATIONSHIP_PROFILE_SLOT)
+            .map(|b| b.content)
+            .unwrap_or_default();
+        Ok(serde_json::from_str::<RelationshipProfileDto>(&raw).unwrap_or_default())
+    }
+
+    pub async fn companion_save_relationship_profile(
+        &self,
+        profile: RelationshipProfileDto,
+    ) -> Result<RelationshipProfileDto, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let cleaned = RelationshipProfileDto {
+            user_nickname: profile.user_nickname.trim().chars().take(40).collect(),
+            companion_name: profile.companion_name.trim().chars().take(40).collect(),
+            shared_inside_jokes: profile
+                .shared_inside_jokes
+                .trim()
+                .chars()
+                .take(300)
+                .collect(),
+            anniversaries: profile.anniversaries.trim().chars().take(300).collect(),
+            intimate_boundary_ack: profile.intimate_boundary_ack,
+        };
+        let serialized = serde_json::to_string(&cleaned).map_err(|e| {
+            AmbraError::Validation(format!("Failed to serialize relationship profile: {e}"))
+        })?;
+        runtime
+            .db
+            .memory()
+            .upsert_core_block(
+                RELATIONSHIP_PROFILE_SLOT.to_string(),
+                serialized,
+                Some(1200),
+            )
+            .await?;
+        Ok(cleaned)
     }
 
     pub async fn quick_capture_save(
@@ -851,6 +969,34 @@ mod tests {
             .await
             .unwrap()
             .is_empty());
+
+        // Pet interaction persistence (B6) & relationship profile save/get roundtrip
+        let after_pat = state
+            .companion_record_pet_interaction_with_sink("pat", None, None)
+            .await
+            .unwrap();
+        assert_eq!(after_pat.pet_affinity, 16);
+        assert!(after_pat.familiarity_score > 10.0);
+
+        let saved_profile = state
+            .companion_save_relationship_profile(RelationshipProfileDto {
+                user_nickname: "阿明".to_string(),
+                companion_name: "阿珀".to_string(),
+                shared_inside_jokes: "早点休息".to_string(),
+                anniversaries: "12-12".to_string(),
+                intimate_boundary_ack: true,
+            })
+            .await
+            .unwrap();
+        assert_eq!(saved_profile.user_nickname, "阿明");
+        let loaded_profile = state.companion_get_relationship_profile().await.unwrap();
+        assert_eq!(loaded_profile, saved_profile);
+
+        // Switch back to Twin so auto-roundtable triggers on personal dilemma
+        state
+            .companion_set_mode_with_sink(RelationMode::Twin, None, None)
+            .await
+            .unwrap();
 
         // Roundtable turn via chat_send_message streams Round 1 + Round 2 + Reply
         mock_ai.enqueue_reply("R1 经历：先完成核心闭环。");

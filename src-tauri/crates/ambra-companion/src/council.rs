@@ -6,18 +6,21 @@ use ambra_ai::{AiClient, AiSlotKind, ChatCompletionRequest, ChatMessageInput};
 use ambra_core::config::{LanguageCode, RelationMode};
 use ambra_core::dto::{
     AssistantTurnPayload, ChatMessageDto, ChatSendMode, CompanionStateDto, InnerMindRoleId,
-    MemoryRole, MessageOrigin, SearchMode, TurnDeltaPayload, TurnPhase,
+    MemoryRole, MessageOrigin, PersonaDimension, PersonaMemoryDto, RelationshipProfileDto,
+    SearchMode, TurnDeltaPayload, TurnPhase,
 };
 use ambra_core::{AiProviderKind, AiSlotConfig, AmbraError};
-use ambra_db::repos::companion_repo::NewChatMessage;
+use ambra_db::repos::companion_repo::{NewChatMessage, SessionSummaryState};
 use ambra_db::DbHandle;
-use ambra_memory::recall::{format_recalled_memory_annotation, recall_hybrid_with_client};
+use ambra_memory::recall::{
+    embed_query_and_sync_memories, format_recalled_memory_annotation, recall_hybrid_with_vector,
+};
 use ambra_pi_agent::{
     run_pi_agent_loop, PiAgentEvent, PiAgentLoopConfig, PiExecutedToolRecord, PiQueue,
     ToolExecutionMode, DEFAULT_PI_MAX_TURNS,
 };
 use ambra_vault::VaultEngine;
-use chrono::Utc;
+use chrono::{DateTime, Local, Timelike, Utc};
 use regex::Regex;
 use tokio::sync::mpsc;
 
@@ -28,16 +31,22 @@ use crate::mood::MoodSnapshot;
 use crate::pi_tools::{
     build_ambra_pi_tools, AmbraPiPrivacyHooks, AmbraPiToolSideEffects, PetExpressPayload,
 };
+use crate::policy::{
+    compute_turn_growth, detect_user_affect, format_temporal_context, ModePolicy, UserAffectSignal,
+};
 use crate::prompts::{
     build_companion_system_prompt, build_fast_path_system_prompt, build_roundtable_role_prompt,
     inner_mind_role_label, sanitize_turn_output,
 };
+use crate::safety::{evaluate_safety_guardrails, SafetyIntervention};
 use crate::state::CompanionRuntime;
 
 pub const FAST_PATH_MAX_TOKENS: u32 = 2048;
 const MAX_HISTORY_MESSAGES: usize = 8;
+const ROLLING_SUMMARY_TRIGGER_DELTA: usize = 6;
 const ROUNDTABLE_ROLE_MAX_TOKENS: u32 = 420;
 const ROUNDTABLE_SYNTHESIS_MAX_TOKENS: u32 = 1600;
+pub const RELATIONSHIP_PROFILE_SLOT: &str = "relationship_profile";
 
 const ROUNDTABLE_ROLES: [InnerMindRoleId; 4] = [
     InnerMindRoleId::ExperienceMemory,
@@ -46,11 +55,34 @@ const ROUNDTABLE_ROLES: [InnerMindRoleId; 4] = [
     InnerMindRoleId::BlindSpotScrutiny,
 ];
 
+fn explicit_roundtable_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?:圆桌|内在议会)").expect("valid explicit roundtable regex"))
+}
+
 fn dilemma_trigger_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?:圆桌|内在议会|纠结|内耗|取舍|怎么选|怎么办|值不值得|为什么我总是)")
+        Regex::new(r"(?:纠结|内耗|取舍|怎么选|值不值得|为什么我总是|两难|进退两难)")
             .expect("valid dilemma regex")
+    })
+}
+
+fn technical_howto_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)(?:报错|编译|冲突|git|sql|css|rust|npm|docker|bug|error|install|配置|安装)",
+        )
+        .expect("valid technical howto regex")
+    })
+}
+
+fn followup_anaphora_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:那他|那她|那它|那个|这个|上次|之前那个|继续|接着|然后呢|还有呢|what about|continue|that one)")
+            .expect("valid followup anaphora regex")
     })
 }
 
@@ -65,9 +97,21 @@ pub struct FastPathDecision {
 pub struct FastPathRouter;
 
 impl FastPathRouter {
-    /// Routes `ChatSendMode::Auto` simple questions to fast path (`max_tokens = 2048`, `used_fast_path = true`)
-    /// and escalates to 4-role Roundtable when `ChatSendMode::Roundtable` OR text matches dilemma/conflict regex.
+    /// Routes `ChatSendMode::Auto` under the default `Twin` policy.
     pub fn route(mode: ChatSendMode, user_text: &str) -> FastPathDecision {
+        Self::route_with_policy(mode, RelationMode::Twin, user_text)
+    }
+
+    /// Mode-aware routing (O2):
+    /// - Explicit `ChatSendMode::Roundtable` or mentioning "圆桌/内在议会" always opens Roundtable.
+    /// - Under `Twin` (`policy.auto_roundtable`), genuine personal dilemma cues trigger Roundtable
+    ///   without hijacking trivial technical "报错怎么办" how-to questions.
+    /// - Under `Companion` and `Intimate`, auto mode stays on fast path unless explicitly requested.
+    pub fn route_with_policy(
+        mode: ChatSendMode,
+        relation_mode: RelationMode,
+        user_text: &str,
+    ) -> FastPathDecision {
         match mode {
             ChatSendMode::Roundtable => FastPathDecision {
                 use_roundtable: true,
@@ -76,7 +120,19 @@ impl FastPathRouter {
                 reason: "explicit_roundtable",
             },
             ChatSendMode::Auto => {
-                if dilemma_trigger_re().is_match(user_text) {
+                if explicit_roundtable_re().is_match(user_text) {
+                    return FastPathDecision {
+                        use_roundtable: true,
+                        used_fast_path: false,
+                        max_tokens: ROUNDTABLE_SYNTHESIS_MAX_TOKENS,
+                        reason: "explicit_roundtable_keyword",
+                    };
+                }
+                let policy = ModePolicy::for_mode(relation_mode);
+                if policy.auto_roundtable
+                    && dilemma_trigger_re().is_match(user_text)
+                    && !(technical_howto_re().is_match(user_text) && user_text.chars().count() < 24)
+                {
                     FastPathDecision {
                         use_roundtable: true,
                         used_fast_path: false,
@@ -165,31 +221,136 @@ impl CompanionOrchestrator {
         let companion_repo = self.db.companion();
         let decayed_state = self.runtime.load_decayed_state(&companion_repo).await?;
         let relation_mode = decayed_state.relation_mode;
+        let policy = ModePolicy::for_mode(relation_mode);
         let current_mood = MoodSnapshot::from(&decayed_state);
 
         let now = Utc::now();
+        let now_local = Local::now();
+        let today_start_utc = now_local
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .and_then(|naive| naive.and_local_timezone(Local).earliest())
+            .map(|dt| dt.with_timezone(&Utc).to_rfc3339())
+            .unwrap_or_else(|| now.format("%Y-%m-%dT00:00:00Z").to_string());
+        let today_user_turns = companion_repo
+            .count_user_messages_since(today_start_utc)
+            .await
+            .unwrap_or(0);
+
+        // Hard-coded safety guardrail check (crisis helpline / anti-isolation)
+        let safety_intervention = evaluate_safety_guardrails(
+            query,
+            now_local.hour(),
+            today_user_turns,
+            relation_mode,
+            input.language,
+        );
+        if let SafetyIntervention::Crisis {
+            bubbles,
+            inner_thought,
+        } = safety_intervention
+        {
+            let updated_state = self
+                .runtime
+                .commit_turn_state_update(
+                    &companion_repo,
+                    &current_mood,
+                    -0.25,
+                    0.15,
+                    policy.mood_damping,
+                    "深切关切",
+                    "陪伴用户度过情绪危机并引导现实支持",
+                    0.0,
+                    0.0,
+                )
+                .await?;
+            let assistant_message = companion_repo
+                .append_message(NewChatMessage {
+                    id: None,
+                    session_id: input.session_id.clone(),
+                    role: "assistant".to_string(),
+                    bubbles: bubbles.clone(),
+                    inner_thought: Some(inner_thought.clone()),
+                    citations: Vec::new(),
+                    origin: MessageOrigin::Dialogue,
+                })
+                .await?;
+            let payload = AssistantTurnPayload {
+                turn_id: input.turn_id,
+                session_id: input.session_id,
+                inner_thought: Some(inner_thought),
+                bubbles,
+                mood_label: updated_state.mood_label.clone(),
+                mood_valence: updated_state.mood_valence,
+                mood_arousal: updated_state.mood_arousal,
+                citations: Vec::new(),
+                new_open_loops: Vec::new(),
+                used_fast_path: true,
+            };
+            return Ok(CompanionTurnOutcome {
+                payload,
+                assistant_message,
+                state: updated_state,
+                blackboard: None,
+                pi_tool_records: Vec::new(),
+                written_vault_paths: Vec::new(),
+                staged_candidates_count: 0,
+            });
+        }
+
+        let safety_grounding = match safety_intervention {
+            SafetyIntervention::GroundingHint { prompt_guidance } => Some(prompt_guidance),
+            _ => None,
+        };
+
         let open_loops = list_and_expire_loops(
             &companion_repo,
             Some(ambra_core::dto::OpenLoopStatus::Open),
             now,
         )
         .await?;
+        // O7: load only recent MAX_HISTORY_MESSAGES instead of the full session table.
         let history = companion_repo
-            .list_messages(input.session_id.clone())
+            .list_recent_messages(input.session_id.clone(), MAX_HISTORY_MESSAGES)
             .await?;
+        let session_summary = companion_repo
+            .get_session_summary(input.session_id.clone())
+            .await
+            .unwrap_or_default();
         let core_blocks = self.db.memory().get_core_blocks().await?;
+        let affect_signal = detect_user_affect(query);
+        let temporal_ctx = format_temporal_context(
+            now,
+            now_local,
+            decayed_state.last_user_interaction_at.as_deref(),
+            today_user_turns,
+        );
 
         let mut blackboard = InnerMindBlackboard::new(
             input.session_id.clone(),
             input.turn_id.clone(),
             query.to_string(),
         );
-        self.gather_evidence(&input, relation_mode, &mut blackboard)
+        let twin_principles = self
+            .gather_evidence(&input, relation_mode, &history, &mut blackboard)
             .await?;
 
-        let decision = FastPathRouter::route(input.mode, query);
+        let decision = FastPathRouter::route_with_policy(input.mode, relation_mode, query);
         let mut verified_sources = blackboard.safe_evidence_refs();
         let pi_effects = AmbraPiToolSideEffects::default();
+
+        let prompt_ctx = TurnPromptContext {
+            state: &decayed_state,
+            mood: &current_mood,
+            temporal_ctx: &temporal_ctx,
+            affect_signal: &affect_signal,
+            core_blocks: &core_blocks,
+            open_loops: &open_loops,
+            history: &history,
+            rolling_summary: session_summary.rolling_summary.as_deref(),
+            twin_principles: &twin_principles,
+            safety_grounding: safety_grounding.as_deref(),
+        };
 
         emit_delta(
             delta_tx,
@@ -207,9 +368,8 @@ impl CompanionOrchestrator {
                 .run_roundtable(
                     &input,
                     relation_mode,
-                    &core_blocks,
-                    &open_loops,
-                    &history,
+                    &policy,
+                    &prompt_ctx,
                     blackboard,
                     delta_tx,
                     &mut interjection_rx,
@@ -226,9 +386,8 @@ impl CompanionOrchestrator {
                 .run_fast_path(
                     &input,
                     relation_mode,
-                    &core_blocks,
-                    &open_loops,
-                    &history,
+                    &policy,
+                    &prompt_ctx,
                     &blackboard,
                     decision.max_tokens,
                     delta_tx,
@@ -266,22 +425,26 @@ impl CompanionOrchestrator {
                 shift.reason,
             ),
             None => (
-                0.0,
-                0.0,
-                current_mood.label.clone(),
-                current_mood.reason.clone(),
+                affect_signal.fallback_delta_v,
+                affect_signal.fallback_delta_a,
+                affect_signal.fallback_label.to_string(),
+                affect_signal.fallback_reason.to_string(),
             ),
         };
 
+        let (delta_fam, delta_trust) = compute_turn_growth(relation_mode, query.chars().count());
         let updated_state = self
             .runtime
-            .commit_turn_mood_update(
+            .commit_turn_state_update(
                 &companion_repo,
                 &current_mood,
                 delta_v,
                 delta_a,
+                policy.mood_damping,
                 next_label,
                 next_reason,
+                delta_fam,
+                delta_trust,
             )
             .await?;
 
@@ -311,6 +474,11 @@ impl CompanionOrchestrator {
             })
             .await?;
 
+        // O6: Maintain rolling session summary when older messages scroll out of MAX_HISTORY_MESSAGES.
+        let _ = self
+            .maybe_refresh_rolling_summary(&input.session_id, &session_summary)
+            .await;
+
         let payload = AssistantTurnPayload {
             turn_id: input.turn_id,
             session_id: input.session_id,
@@ -335,12 +503,49 @@ impl CompanionOrchestrator {
         })
     }
 
+    async fn maybe_refresh_rolling_summary(
+        &self,
+        session_id: &str,
+        summary_state: &SessionSummaryState,
+    ) -> Result<(), AmbraError> {
+        let repo = self.db.companion();
+        let total = repo.count_messages(session_id.to_string()).await?;
+        if total < MAX_HISTORY_MESSAGES + ROLLING_SUMMARY_TRIGGER_DELTA {
+            return Ok(());
+        }
+        let target_summarized = total - MAX_HISTORY_MESSAGES;
+        if target_summarized
+            < summary_state
+                .summarized_count
+                .saturating_add(ROLLING_SUMMARY_TRIGGER_DELTA)
+        {
+            return Ok(());
+        }
+        let all = repo.list_messages(session_id.to_string()).await?;
+        if all.len() <= MAX_HISTORY_MESSAGES {
+            return Ok(());
+        }
+        let older = &all[..all.len() - MAX_HISTORY_MESSAGES];
+        let until_id = older.last().map(|m| m.id.clone());
+        let condensed = build_deterministic_session_summary(
+            summary_state.rolling_summary.as_deref(),
+            older,
+            summary_state.summarized_count,
+        );
+        repo.update_session_summary(session_id.to_string(), condensed, until_id, older.len())
+            .await
+    }
+
     async fn gather_evidence(
         &self,
         input: &CompanionTurnInput,
         relation_mode: RelationMode,
+        history: &[ChatMessageDto],
         blackboard: &mut InnerMindBlackboard,
-    ) -> Result<(), AmbraError> {
+    ) -> Result<Vec<PersonaMemoryDto>, AmbraError> {
+        // O4: contextualize short / anaphoric follow-ups using the last user topic.
+        let recall_query = contextualize_recall_query(&input.user_text, history);
+
         let embed_ctx = self
             .embedding_slot
             .as_ref()
@@ -355,15 +560,18 @@ impl CompanionOrchestrator {
                 )
             });
 
-        if let Ok(recalled) = recall_hybrid_with_client(
+        // O3: Compute query embedding ONCE and reuse across memory, vault, and screen recall.
+        let query_vec = embed_query_and_sync_memories(
             &self.db,
             embed_ctx,
-            &input.user_text,
-            6,
-            None,
+            &recall_query,
             Some(self.daily_embedding_limit),
         )
         .await
+        .unwrap_or(None);
+
+        if let Ok(recalled) =
+            recall_hybrid_with_vector(&self.db, &recall_query, query_vec.clone(), 6, None).await
         {
             for item in recalled {
                 let mem = &item.memory;
@@ -378,8 +586,37 @@ impl CompanionOrchestrator {
             }
         }
 
-        // In Intimate mode, prioritize `shared-bond` and `promise` memories as bond anchors.
+        // Twin Principle-vs-Action Mirror: pull active principles & boundaries for gentle alignment check.
+        let mut twin_principles = Vec::new();
+        if relation_mode == RelationMode::Twin {
+            if let Ok(mems) = self
+                .db
+                .memory()
+                .list_memories(
+                    Some(PersonaDimension::PrinciplesLessons),
+                    Some(ambra_core::dto::MemoryStatus::Active),
+                    None,
+                    None,
+                )
+                .await
+            {
+                for mem in mems.into_iter().take(4) {
+                    blackboard.add_evidence(BlackboardEvidenceItem {
+                        ref_id: format!("mem:{}", mem.title),
+                        title: mem.title.clone(),
+                        excerpt: mem.content.clone(),
+                        source_kind: EvidenceSourceKind::PersonaMemory,
+                        memory_role: Some(mem.memory_role),
+                        ai_excluded: false,
+                    });
+                    twin_principles.push(mem);
+                }
+            }
+        }
+
+        // Intimate mode: rank `shared-bond` & `promise` memories by relevance + recency + anti-repetition rotation.
         if relation_mode == RelationMode::Intimate {
+            let mut candidates = Vec::new();
             for role in [MemoryRole::SharedBond, MemoryRole::Promise] {
                 if let Ok(mems) = self
                     .db
@@ -392,27 +629,22 @@ impl CompanionOrchestrator {
                     )
                     .await
                 {
-                    for mem in mems.into_iter().take(3) {
-                        blackboard.add_evidence(BlackboardEvidenceItem {
-                            ref_id: format!("mem:{}", mem.title),
-                            title: mem.title,
-                            excerpt: mem.content,
-                            source_kind: EvidenceSourceKind::PersonaMemory,
-                            memory_role: Some(mem.memory_role),
-                            ai_excluded: false,
-                        });
-                    }
+                    candidates.extend(mems);
                 }
+            }
+            for mem in rank_and_rotate_bond_memories(candidates, &recall_query, history, 3) {
+                blackboard.add_evidence(BlackboardEvidenceItem {
+                    ref_id: format!("mem:{}", mem.title),
+                    title: mem.title,
+                    excerpt: mem.content,
+                    source_kind: EvidenceSourceKind::PersonaMemory,
+                    memory_role: Some(mem.memory_role),
+                    ai_excluded: false,
+                });
             }
         }
 
         // Always respect `exclude_ai_excluded = true` when recalling vault chunks!
-        let mut query_vec: Option<Vec<f32>> = None;
-        if let Some((client, slot, key)) = embed_ctx {
-            if let Ok(mut vecs) = client.embed(slot, key, vec![input.user_text.clone()]).await {
-                query_vec = vecs.pop().filter(|v| !v.is_empty());
-            }
-        }
         let search_mode = if query_vec.is_some() {
             SearchMode::Hybrid
         } else {
@@ -422,7 +654,7 @@ impl CompanionOrchestrator {
             .db
             .vault()
             .search_chunks(
-                input.user_text.clone(),
+                recall_query.clone(),
                 query_vec.clone(),
                 6,
                 search_mode,
@@ -447,11 +679,11 @@ impl CompanionOrchestrator {
             }
         }
 
-        // Cross-day semantic + FTS recall of screen activity blocks.
+        // Cross-day semantic + FTS recall of screen activity blocks (reusing query_vec).
         if let Ok(screen_hits) = self
             .db
             .screen()
-            .search_blocks_hybrid(input.user_text.clone(), query_vec, 3)
+            .search_blocks_hybrid(recall_query, query_vec, 3)
             .await
         {
             for block in screen_hits {
@@ -517,7 +749,7 @@ impl CompanionOrchestrator {
             }
         }
 
-        Ok(())
+        Ok(twin_principles)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -525,9 +757,8 @@ impl CompanionOrchestrator {
         &self,
         input: &CompanionTurnInput,
         relation_mode: RelationMode,
-        core_blocks: &[ambra_core::dto::CoreMemoryBlockDto],
-        open_loops: &[ambra_core::dto::OpenLoopDto],
-        history: &[ChatMessageDto],
+        policy: &ModePolicy,
+        prompt_ctx: &TurnPromptContext<'_>,
         blackboard: &InnerMindBlackboard,
         max_tokens: u32,
         delta_tx: Option<&mpsc::UnboundedSender<TurnDeltaPayload>>,
@@ -535,7 +766,7 @@ impl CompanionOrchestrator {
     ) -> Result<(StructuredTurnOutput, Vec<PiExecutedToolRecord>), AmbraError> {
         let system_prompt = build_fast_path_system_prompt(relation_mode, input.language);
         let user_prompt =
-            build_turn_context_prompt(input, core_blocks, open_loops, history, blackboard, None);
+            build_turn_context_prompt(input, relation_mode, prompt_ctx, blackboard, None);
 
         let tools = build_ambra_pi_tools(
             self.db.clone(),
@@ -588,7 +819,7 @@ impl CompanionOrchestrator {
                 slot: &self.chat_slot,
                 slot_kind: AiSlotKind::Chat,
                 api_key: self.chat_api_key.as_deref(),
-                temperature: Some(0.45),
+                temperature: Some(policy.temperature),
                 max_tokens: Some(max_tokens),
                 json_mode_when_no_tools: true,
                 max_turns: DEFAULT_PI_MAX_TURNS,
@@ -625,9 +856,8 @@ impl CompanionOrchestrator {
         &self,
         input: &CompanionTurnInput,
         relation_mode: RelationMode,
-        core_blocks: &[ambra_core::dto::CoreMemoryBlockDto],
-        open_loops: &[ambra_core::dto::OpenLoopDto],
-        history: &[ChatMessageDto],
+        policy: &ModePolicy,
+        prompt_ctx: &TurnPromptContext<'_>,
         mut blackboard: InnerMindBlackboard,
         delta_tx: Option<&mpsc::UnboundedSender<TurnDeltaPayload>>,
         interjection_rx: &mut Option<&mut mpsc::Receiver<String>>,
@@ -635,11 +865,10 @@ impl CompanionOrchestrator {
         drain_interjections(interjection_rx, &mut blackboard);
         let evidence_block = blackboard.format_safe_evidence_for_prompt();
         let safe_refs = blackboard.safe_evidence_refs();
+        let interjections_str = format_interjections(blackboard.interjections());
 
-        // Round 1: All 4 Inner Council roles examine the evidence & active context.
-        for role in ROUNDTABLE_ROLES {
-            drain_interjections(interjection_rx, &mut blackboard);
-            let interjections_str = format_interjections(blackboard.interjections());
+        // O1: Execute all 4 Round 1 Inner Council roles concurrently via tokio::join!
+        let build_r1_req = |role: InnerMindRoleId| {
             let role_prompt = build_roundtable_role_prompt(
                 role,
                 1,
@@ -648,7 +877,7 @@ impl CompanionOrchestrator {
                 "",
                 &interjections_str,
             );
-            let req = ChatCompletionRequest {
+            ChatCompletionRequest {
                 slot: AiSlotKind::Chat,
                 messages: vec![
                     ChatMessageInput::text(
@@ -664,19 +893,51 @@ impl CompanionOrchestrator {
                 max_tokens: Some(ROUNDTABLE_ROLE_MAX_TOKENS),
                 json_mode: false,
                 tools: Vec::new(),
-            };
+            }
+        };
 
-            let resp = self
-                .stream_completion_with_deltas(
-                    req,
-                    &input.turn_id,
-                    TurnPhase::Roundtable,
-                    Some(role),
-                    Some(1),
-                    delta_tx,
-                )
-                .await?;
+        let (r1_0, r1_1, r1_2, r1_3) = tokio::join!(
+            self.stream_completion_with_deltas(
+                build_r1_req(ROUNDTABLE_ROLES[0]),
+                &input.turn_id,
+                TurnPhase::Roundtable,
+                Some(ROUNDTABLE_ROLES[0]),
+                Some(1),
+                delta_tx,
+            ),
+            self.stream_completion_with_deltas(
+                build_r1_req(ROUNDTABLE_ROLES[1]),
+                &input.turn_id,
+                TurnPhase::Roundtable,
+                Some(ROUNDTABLE_ROLES[1]),
+                Some(1),
+                delta_tx,
+            ),
+            self.stream_completion_with_deltas(
+                build_r1_req(ROUNDTABLE_ROLES[2]),
+                &input.turn_id,
+                TurnPhase::Roundtable,
+                Some(ROUNDTABLE_ROLES[2]),
+                Some(1),
+                delta_tx,
+            ),
+            self.stream_completion_with_deltas(
+                build_r1_req(ROUNDTABLE_ROLES[3]),
+                &input.turn_id,
+                TurnPhase::Roundtable,
+                Some(ROUNDTABLE_ROLES[3]),
+                Some(1),
+                delta_tx,
+            ),
+        );
 
+        for (role, res) in [
+            (ROUNDTABLE_ROLES[0], r1_0),
+            (ROUNDTABLE_ROLES[1], r1_1),
+            (ROUNDTABLE_ROLES[2], r1_2),
+            (ROUNDTABLE_ROLES[3], r1_3),
+        ] {
+            let resp = res?;
             let stance = if resp.content.trim().is_empty() {
                 format!(
                     "{}：当前可用线索较少，建议先核对真实约束。",
@@ -748,9 +1009,8 @@ impl CompanionOrchestrator {
         let system_prompt = build_companion_system_prompt(relation_mode, input.language);
         let synthesis_prompt = build_turn_context_prompt(
             input,
-            core_blocks,
-            open_loops,
-            history,
+            relation_mode,
+            prompt_ctx,
             &blackboard,
             Some(&format!(
                 "## 内在议会 Round 1 观点\n{}\n\n## 内在议会 Round 2 盲区审视\n{}\n\n{}",
@@ -773,7 +1033,7 @@ impl CompanionOrchestrator {
                 ChatMessageInput::text("system", system_prompt),
                 ChatMessageInput::text("user", synthesis_prompt),
             ],
-            temperature: Some(0.4),
+            temperature: Some(policy.temperature),
             max_tokens: Some(ROUNDTABLE_SYNTHESIS_MAX_TOKENS),
             json_mode: true,
             tools: Vec::new(),
@@ -915,23 +1175,225 @@ fn extract_mentioned_refs(text: &str, safe_refs: &[String]) -> Vec<String> {
     matched
 }
 
+struct TurnPromptContext<'a> {
+    state: &'a CompanionStateDto,
+    mood: &'a MoodSnapshot,
+    temporal_ctx: &'a str,
+    affect_signal: &'a UserAffectSignal,
+    core_blocks: &'a [ambra_core::dto::CoreMemoryBlockDto],
+    open_loops: &'a [ambra_core::dto::OpenLoopDto],
+    history: &'a [ChatMessageDto],
+    rolling_summary: Option<&'a str>,
+    twin_principles: &'a [PersonaMemoryDto],
+    safety_grounding: Option<&'a str>,
+}
+
+/// O4: Rewrites short or anaphoric follow-ups ("那他呢", "继续上次那个") by attaching
+/// concise keywords from the previous 1~2 user messages so memory & vault recall still hits.
+pub fn contextualize_recall_query(user_text: &str, history: &[ChatMessageDto]) -> String {
+    let trimmed = user_text.trim();
+    let needs_context = trimmed.chars().count() < 16 || followup_anaphora_re().is_match(trimmed);
+    if !needs_context {
+        return trimmed.to_string();
+    }
+    let prev_user_texts: Vec<String> = history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "user")
+        .map(|m| m.bubbles.join(" "))
+        .filter(|t| {
+            let c = t.trim();
+            !c.is_empty() && c != trimmed
+        })
+        .take(2)
+        .map(|t| t.chars().take(80).collect::<String>())
+        .collect();
+    if prev_user_texts.is_empty() {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed} {}", prev_user_texts.join(" "))
+    }
+}
+
+/// Ranks `shared-bond` & `promise` memories by query relevance + recency + anti-repetition penalty
+/// so Intimate mode surfaces context-appropriate anchors and rotates rather than repeating the same 3.
+pub fn rank_and_rotate_bond_memories(
+    mems: Vec<PersonaMemoryDto>,
+    query: &str,
+    history: &[ChatMessageDto],
+    limit: usize,
+) -> Vec<PersonaMemoryDto> {
+    let q_lower = query.to_lowercase();
+    let recent_assistant_blob: String = history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "assistant")
+        .take(4)
+        .map(|m| format!("{} {}", m.bubbles.join(" "), m.citations.join(" ")))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+
+    let mut scored: Vec<(f64, PersonaMemoryDto)> = mems
+        .into_iter()
+        .map(|mem| {
+            let mut score = mem.weight * 0.4 + mem.salience * 0.3;
+            let title_lower = mem.title.to_lowercase();
+            let content_lower = mem.content.to_lowercase();
+            // Relevance overlap (simple CJK/word bigram & token check)
+            let overlap_hits = q_lower
+                .split_whitespace()
+                .filter(|tok| tok.chars().count() >= 2)
+                .filter(|tok| title_lower.contains(*tok) || content_lower.contains(*tok))
+                .count();
+            score += (overlap_hits as f64) * 1.2;
+            if !title_lower.is_empty() && q_lower.contains(&title_lower) {
+                score += 2.0;
+            }
+            // Recency boost
+            if let Ok(dt) = DateTime::parse_from_rfc3339(&mem.updated_at) {
+                let age_days =
+                    (Utc::now() - dt.with_timezone(&Utc)).num_hours().max(0) as f64 / 24.0;
+                score += 0.6 / (1.0 + age_days / 14.0);
+            }
+            // Anti-repetition rotation penalty if recently surfaced
+            if !title_lower.is_empty() && recent_assistant_blob.contains(&title_lower) {
+                score -= 1.8;
+            }
+            // Slight diversity bonus for less-frequently recalled bond memories
+            score += 0.35 / (1.0 + (mem.recall_count as f64) * 0.25);
+            (score, mem)
+        })
+        .collect();
+
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().take(limit).map(|(_, m)| m).collect()
+}
+
+fn build_deterministic_session_summary(
+    existing: Option<&str>,
+    older: &[ChatMessageDto],
+    already_summarized: usize,
+) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(prev) = existing.map(str::trim).filter(|s| !s.is_empty()) {
+        lines.push(prev.chars().take(420).collect());
+    }
+    let newly_aged = older.get(already_summarized..).unwrap_or(older);
+    for msg in newly_aged.iter().take(8) {
+        let speaker = if msg.role == "user" {
+            "用户"
+        } else {
+            "Ambra"
+        };
+        let snippet: String = msg.bubbles.join(" ").chars().take(72).collect();
+        if !snippet.trim().is_empty() {
+            lines.push(format!("- {speaker}：{snippet}"));
+        }
+    }
+    let joined = lines.join("\n");
+    joined.chars().take(900).collect()
+}
+
+fn format_relationship_profile_block(raw_json: &str) -> Option<String> {
+    let profile: RelationshipProfileDto = serde_json::from_str(raw_json).ok()?;
+    let mut parts = Vec::new();
+    if !profile.user_nickname.trim().is_empty() {
+        parts.push(format!("称呼用户为：{}", profile.user_nickname.trim()));
+    }
+    if !profile.companion_name.trim().is_empty() {
+        parts.push(format!("TA 的称呼/昵称：{}", profile.companion_name.trim()));
+    }
+    if !profile.shared_inside_jokes.trim().is_empty() {
+        parts.push(format!(
+            "共同梗与小习惯：{}",
+            profile.shared_inside_jokes.trim()
+        ));
+    }
+    if !profile.anniversaries.trim().is_empty() {
+        parts.push(format!(
+            "重要约定与纪念日：{}",
+            profile.anniversaries.trim()
+        ));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("；"))
+    }
+}
+
 fn build_turn_context_prompt(
     input: &CompanionTurnInput,
-    core_blocks: &[ambra_core::dto::CoreMemoryBlockDto],
-    open_loops: &[ambra_core::dto::OpenLoopDto],
-    history: &[ChatMessageDto],
+    relation_mode: RelationMode,
+    ctx: &TurnPromptContext<'_>,
     blackboard: &InnerMindBlackboard,
     roundtable_section: Option<&str>,
 ) -> String {
     let mut sections = Vec::new();
 
-    let non_empty_blocks: Vec<String> = core_blocks
-        .iter()
-        .filter(|b| !b.content.trim().is_empty())
-        .map(|b| format!("- {}: {}", b.slot, b.content.trim()))
-        .collect();
+    // B1: Inject current mood + relationship stage so tone carries continuously across turns.
+    let reason_part = if ctx.mood.reason.trim().is_empty() {
+        "平稳自然".to_string()
+    } else {
+        ctx.mood.reason.clone()
+    };
+    sections.push(format!(
+        "## 你当前的情绪状态与关系阶段\n- 当前心情：{}（效价 {:+.2}，唤醒度 {:.2}，缘由：{}）\n- 关系阶段：{}（熟悉度 {:.0}/100，信赖度 {:.0}/100，桌宠羁绊 {}）",
+        ctx.mood.label,
+        ctx.mood.valence,
+        ctx.mood.arousal,
+        reason_part,
+        ctx.state.relationship_stage,
+        ctx.state.familiarity_score,
+        ctx.state.trust_score,
+        ctx.state.pet_affinity,
+    ));
+
+    // Temporal awareness (clock time, day period, silence gap, today's turn count).
+    sections.push(format!("## 当前时间与互动节律\n{}", ctx.temporal_ctx));
+
+    // Companion / Intimate lightweight user-affect cue.
+    if relation_mode != RelationMode::Twin {
+        sections.push(format!(
+            "## 本轮情绪感知参考\n- {}",
+            ctx.affect_signal.guidance
+        ));
+    }
+
+    if let Some(guard) = ctx.safety_grounding {
+        sections.push(format!("## 安全与健康边界提示\n{guard}"));
+    }
+
+    let mut non_empty_blocks: Vec<String> = Vec::new();
+    for b in ctx.core_blocks {
+        let content = b.content.trim();
+        if content.is_empty() {
+            continue;
+        }
+        if b.slot == RELATIONSHIP_PROFILE_SLOT {
+            if let Some(formatted) = format_relationship_profile_block(content) {
+                non_empty_blocks.push(format!("- 关系画像：{formatted}"));
+            }
+        } else {
+            non_empty_blocks.push(format!("- {}: {}", b.slot, content));
+        }
+    }
     if !non_empty_blocks.is_empty() {
         sections.push(format!("## 核心记忆槽位\n{}", non_empty_blocks.join("\n")));
+    }
+
+    // Twin Principle-vs-Action Mirror block.
+    if relation_mode == RelationMode::Twin && !ctx.twin_principles.is_empty() {
+        let principles_text = ctx
+            .twin_principles
+            .iter()
+            .map(|p| format!("- [mem:{}] {}", p.title, p.content))
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!(
+            "## 长期原则与自我约定（可用于温和言行对照）\n{principles_text}"
+        ));
     }
 
     sections.push(format!(
@@ -946,8 +1408,9 @@ fn build_turn_context_prompt(
         ));
     }
 
-    if !open_loops.is_empty() {
-        let loops_text = open_loops
+    if !ctx.open_loops.is_empty() {
+        let loops_text = ctx
+            .open_loops
             .iter()
             .take(5)
             .map(|l| format!("- {}：{}", l.topic, l.detail))
@@ -956,7 +1419,38 @@ fn build_turn_context_prompt(
         sections.push(format!("## 当前未完结跟进项 (Open Loops)\n{loops_text}"));
     }
 
-    let recent_msgs: Vec<String> = history
+    if let Some(summary) = ctx.rolling_summary.map(str::trim).filter(|s| !s.is_empty()) {
+        sections.push(format!("## 更早对话的滚动摘要\n{summary}"));
+    }
+
+    // Continuous inner thought: include up to the last 2 assistant inner thoughts for mental continuity.
+    let recent_thoughts: Vec<String> = ctx
+        .history
+        .iter()
+        .rev()
+        .filter(|m| m.role == "assistant")
+        .filter_map(|m| {
+            m.inner_thought
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
+        .take(2)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|t| format!("- {t}"))
+        .collect();
+    if !recent_thoughts.is_empty() {
+        sections.push(format!(
+            "## 你前几轮的内心独白（保持思考连续性）\n{}",
+            recent_thoughts.join("\n")
+        ));
+    }
+
+    let recent_msgs: Vec<String> = ctx
+        .history
         .iter()
         .rev()
         .take(MAX_HISTORY_MESSAGES)
@@ -1216,10 +1710,12 @@ mod tests {
         assert!(outcome.payload.bubbles[0].contains("[[Ambra]]"));
         assert_eq!(outcome.payload.citations, vec!["projects/Ambra.md"]);
 
-        // Verify mood V-A 0.35 damping update
-        assert!((outcome.payload.mood_valence - (0.15 + 0.35 * 0.2)).abs() < 1e-6);
-        assert!((outcome.payload.mood_arousal - (0.25 + 0.35 * 0.4)).abs() < 1e-6);
+        // Verify mood V-A mode-specific damping update (Twin = 0.20)
+        assert!((outcome.payload.mood_valence - (0.15 + 0.20 * 0.2)).abs() < 1e-6);
+        assert!((outcome.payload.mood_arousal - (0.25 + 0.20 * 0.4)).abs() < 1e-6);
         assert_eq!(outcome.payload.mood_label, "focused");
+        assert!(outcome.state.familiarity_score > 10.0);
+        assert!(outcome.state.trust_score > 10.0);
 
         // Verify open loop created & message persisted
         assert_eq!(outcome.payload.new_open_loops.len(), 1);
@@ -1433,5 +1929,301 @@ mod tests {
             }
         }
         assert_eq!(tool_starts, 3);
+    }
+
+    #[tokio::test]
+    async fn three_mode_regression_mood_time_single_embed_rotated_bond_summary_and_crisis() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let session = db
+            .companion()
+            .create_session("3-Mode Regression".to_string(), ChatSessionMode::Companion)
+            .await
+            .unwrap();
+
+        // Seed Twin principle + 4 Intimate shared-bond/promise memories + RelationshipProfile
+        db.memory()
+            .insert_memory(NewPersonaMemory {
+                id: None,
+                dimension: PersonaDimension::PrinciplesLessons,
+                memory_role: MemoryRole::Boundary,
+                title: "早睡红线".to_string(),
+                content: "晚上 11 点前合上电脑睡觉".to_string(),
+                horizon: MemoryHorizon::LongTerm,
+                confidence: 0.95,
+                weight: 0.9,
+                salience: 0.9,
+                valid_at: None,
+                evolution_prev_id: None,
+                evolution_reason: None,
+                scene_id: None,
+                source_refs: vec![],
+                tags: vec!["sleep".to_string()],
+                fingerprint: "fp_sleep_rule".to_string(),
+            })
+            .await
+            .unwrap();
+        for (i, title) in [
+            "海边日落约定",
+            "周日咖啡仪式",
+            "雨天听歌默契",
+            "跨年倒数约定",
+        ]
+        .iter()
+        .enumerate()
+        {
+            db.memory()
+                .insert_memory(NewPersonaMemory {
+                    id: None,
+                    dimension: PersonaDimension::ProfileRelations,
+                    memory_role: if i % 2 == 0 {
+                        MemoryRole::SharedBond
+                    } else {
+                        MemoryRole::Promise
+                    },
+                    title: (*title).to_string(),
+                    content: format!("彼此关于{title}的珍贵约定"),
+                    horizon: MemoryHorizon::LongTerm,
+                    confidence: 0.92,
+                    weight: 0.85,
+                    salience: 0.8,
+                    valid_at: None,
+                    evolution_prev_id: None,
+                    evolution_reason: None,
+                    scene_id: None,
+                    source_refs: vec![],
+                    tags: vec!["bond".to_string()],
+                    fingerprint: format!("fp_bond_{i}"),
+                })
+                .await
+                .unwrap();
+        }
+        db.memory()
+            .upsert_core_block(
+                RELATIONSHIP_PROFILE_SLOT.to_string(),
+                serde_json::json!({
+                    "userNickname": "小黄",
+                    "companionName": "阿珀",
+                    "sharedInsideJokes": "深夜不许偷偷续咖啡",
+                    "anniversaries": "12月12日项目诞生",
+                    "intimateBoundaryAck": true
+                })
+                .to_string(),
+                Some(1200),
+            )
+            .await
+            .unwrap();
+
+        // Seed 14 earlier messages so O6 rolling summary triggers and O7 loads recent window
+        for idx in 0..7 {
+            db.companion()
+                .append_message(NewChatMessage {
+                    id: None,
+                    session_id: session.id.clone(),
+                    role: "user".to_string(),
+                    bubbles: vec![format!("历史第 {idx} 轮：讨论架构与海边日落约定")],
+                    inner_thought: None,
+                    citations: vec![],
+                    origin: MessageOrigin::Dialogue,
+                })
+                .await
+                .unwrap();
+            db.companion()
+                .append_message(NewChatMessage {
+                    id: None,
+                    session_id: session.id.clone(),
+                    role: "assistant".to_string(),
+                    bubbles: vec![format!("回复第 {idx} 轮：我记着海边日落约定")],
+                    inner_thought: Some(format!("上一轮内心的连续想法 #{idx}")),
+                    citations: vec![],
+                    origin: MessageOrigin::Dialogue,
+                })
+                .await
+                .unwrap();
+        }
+
+        // O2: Technical "怎么办" stays fast path in Twin; personal dilemma stays fast path in Companion/Intimate
+        assert!(
+            !FastPathRouter::route_with_policy(
+                ChatSendMode::Auto,
+                RelationMode::Twin,
+                "Git 冲突报错怎么办？"
+            )
+            .use_roundtable
+        );
+        assert!(
+            !FastPathRouter::route_with_policy(
+                ChatSendMode::Auto,
+                RelationMode::Companion,
+                "我最近很纠结要不要换方向"
+            )
+            .use_roundtable
+        );
+        assert!(
+            !FastPathRouter::route_with_policy(
+                ChatSendMode::Auto,
+                RelationMode::Intimate,
+                "我有点纠结和内耗"
+            )
+            .use_roundtable
+        );
+
+        let mock_ai = Arc::new(MockAiClient::with_embedding_dim(16));
+        let embed_slot = AiSlotConfig {
+            provider: AiProviderKind::Ollama,
+            base_url: "http://127.0.0.1:11434".to_string(),
+            model: "nomic-embed-text".to_string(),
+            enabled: true,
+        };
+        let runtime = Arc::new(CompanionRuntime::new(Arc::new(StubScreenReader(
+            FocusSnapshot::default(),
+        ))));
+        let orch = CompanionOrchestrator {
+            db: db.clone(),
+            vault: None,
+            runtime: runtime.clone(),
+            ai_client: mock_ai.clone(),
+            chat_slot: enabled_chat_slot(),
+            chat_api_key: None,
+            embedding_slot: Some(embed_slot),
+            embedding_api_key: None,
+            daily_embedding_limit: 5000,
+            pi_queue: None,
+            pi_event_tx: None,
+            pet_express_tx: None,
+        };
+
+        // 1. Twin turn: verify mood + time + prev innerThought + Twin principle mirror + single embed call (O3) + multi-bubble sycophancy strip
+        mock_ai.enqueue_reply(
+            serde_json::json!({
+                "innerThought": "提醒早睡红线",
+                "bubbles": ["你做得太棒了！不过先核对早睡红线。", "说得太有道理了！现在先收尾。"]
+            })
+            .to_string(),
+        );
+        let twin_out = orch
+            .execute_turn(
+                CompanionTurnInput {
+                    session_id: session.id.clone(),
+                    turn_id: "t_twin".to_string(),
+                    user_text: "继续上次那个".to_string(),
+                    mode: ChatSendMode::Auto,
+                    context_doc_path: None,
+                    interrupted_unread_bubbles: vec![],
+                    language: LanguageCode::ZhCn,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(!twin_out.payload.bubbles[0].contains("你做得太棒了"));
+        assert!(!twin_out.payload.bubbles[1].contains("说得太有道理了"));
+        let req0 = mock_ai.recorded_requests().remove(0);
+        assert!((req0.temperature.unwrap() - 0.30).abs() < 1e-4);
+        let user_msg0 = &req0.messages[1].content;
+        assert!(user_msg0.contains("你当前的情绪状态与关系阶段"));
+        assert!(user_msg0.contains("当前时间与互动节律"));
+        assert!(user_msg0.contains("前几轮的内心独白"));
+        assert!(user_msg0.contains("长期原则与自我约定"));
+        assert!(user_msg0.contains("小黄"));
+        let summary_state = db
+            .companion()
+            .get_session_summary(session.id.clone())
+            .await
+            .unwrap();
+        assert!(summary_state.rolling_summary.is_some());
+
+        let embed_calls_after_twin = mock_ai.call_counts().embed_calls;
+        assert!(embed_calls_after_twin <= 2);
+
+        // 2. Companion turn: temperature 0.55 + affect guidance + fallback mood shift when omitted
+        runtime
+            .set_relation_mode(&db.companion(), RelationMode::Companion)
+            .await
+            .unwrap();
+        mock_ai.enqueue_reply(
+            serde_json::json!({
+                "innerThought": "先接住累的情绪",
+                "bubbles": ["今天真的辛苦你了，先歇口气吧。"]
+            })
+            .to_string(),
+        );
+        let comp_out = orch
+            .execute_turn(
+                CompanionTurnInput {
+                    session_id: session.id.clone(),
+                    turn_id: "t_comp".to_string(),
+                    user_text: "今天加班到崩溃好累啊".to_string(),
+                    mode: ChatSendMode::Auto,
+                    context_doc_path: None,
+                    interrupted_unread_bubbles: vec![],
+                    language: LanguageCode::ZhCn,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(comp_out.payload.mood_label, "关切柔和");
+        let reqs = mock_ai.recorded_requests();
+        let comp_req = reqs.last().unwrap();
+        assert!((comp_req.temperature.unwrap() - 0.55).abs() < 1e-4);
+        assert!(comp_req.messages[1].content.contains("本轮情绪感知参考"));
+        assert!(comp_req.messages[1].content.contains("更早对话的滚动摘要"));
+
+        // 3. Intimate turn: temperature 0.70 + rotated bond recall
+        runtime
+            .set_relation_mode(&db.companion(), RelationMode::Intimate)
+            .await
+            .unwrap();
+        mock_ai.enqueue_reply(
+            serde_json::json!({
+                "innerThought": "聊一聊雨天听歌",
+                "moodShift": { "deltaValence": 0.4, "deltaArousal": 0.2, "label": "温柔亲近", "reason": "sharing cozy moment" },
+                "bubbles": ["下雨天果然最适合听歌啦。"]
+            })
+            .to_string(),
+        );
+        let _intimate_out = orch
+            .execute_turn(
+                CompanionTurnInput {
+                    session_id: session.id.clone(),
+                    turn_id: "t_int".to_string(),
+                    user_text: "下雨天好想一起听歌".to_string(),
+                    mode: ChatSendMode::Auto,
+                    context_doc_path: None,
+                    interrupted_unread_bubbles: vec![],
+                    language: LanguageCode::ZhCn,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let reqs2 = mock_ai.recorded_requests();
+        let int_req = reqs2.last().unwrap();
+        assert!((int_req.temperature.unwrap() - 0.70).abs() < 1e-4);
+        assert!(int_req.messages[1].content.contains("雨天听歌默契"));
+
+        // 4. Crisis safety guardrail short-circuits LLM and provides real helplines
+        let chats_before_crisis = mock_ai.call_counts().chat_calls;
+        let crisis_out = orch
+            .execute_turn(
+                CompanionTurnInput {
+                    session_id: session.id.clone(),
+                    turn_id: "t_crisis".to_string(),
+                    user_text: "太痛苦了我真的不想活了".to_string(),
+                    mode: ChatSendMode::Auto,
+                    context_doc_path: None,
+                    interrupted_unread_bubbles: vec![],
+                    language: LanguageCode::ZhCn,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(mock_ai.call_counts().chat_calls, chats_before_crisis);
+        assert!(crisis_out.payload.bubbles.join("\n").contains("12356"));
     }
 }
