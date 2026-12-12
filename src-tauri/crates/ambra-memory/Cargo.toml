@@ -9,4 +9,14 @@ authors.workspace = true
 ambra-ai = { workspace = true }
 ambra-core = { workspace = true }
 ambra-db = { workspace = true }
+ambra-vault = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
