@@ -46,8 +46,6 @@ function makeBlocks(date = getLocalDateString()): ScreenActivityBlockDto[] {
       keywords: ["react", "vitest"],
       analysisMode: "vlm-grid",
       mergedBatches: 2,
-      createdAt: `${date}T09:45:00Z`,
-      updatedAt: `${date}T09:45:00Z`,
     },
     {
       id: "blk_2",
@@ -66,8 +64,6 @@ function makeBlocks(date = getLocalDateString()): ScreenActivityBlockDto[] {
       keywords: ["xcap", "dpi"],
       analysisMode: "l0-text-fallback",
       mergedBatches: 1,
-      createdAt: `${date}T10:15:00Z`,
-      updatedAt: `${date}T10:15:00Z`,
     },
   ];
 }
@@ -81,11 +77,9 @@ function makeStatus(
     state: "active",
     activeApp: "Code.exe",
     cacheStats: {
-      stagingBytes: 2 * 1024 * 1024,
-      ringBytes: 0,
-      totalBytes: 2 * 1024 * 1024,
-      maxBytes: 20 * 1024 * 1024,
+      bytesUsed: 2 * 1024 * 1024,
       fileCount: 2,
+      maxBytes: 20 * 1024 * 1024,
     },
     budget: {
       date: getLocalDateString(),
@@ -133,11 +127,9 @@ describe("ActivityTimeline & DailyDraftGenerator", () => {
       if (cmd === "screen_delete_block") {
         blocks = blocks.filter((b) => b.id !== args?.id);
         return {
-          stagingBytes: 0,
-          ringBytes: 0,
-          totalBytes: 0,
-          maxBytes: 20 * 1024 * 1024,
+          bytesUsed: 0,
           fileCount: 0,
+          maxBytes: 20 * 1024 * 1024,
         };
       }
       if (cmd === "screen_pause") {

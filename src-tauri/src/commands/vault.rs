@@ -203,6 +203,7 @@ impl AppState {
         let all_paths = runtime.vault.list_markdown_paths()?;
         let parsed = parse_document(&receipt.path, &content, receipt.mtime_ms, &all_paths);
         let doc_path = parsed.path.clone();
+        let ai_excluded = parsed.ai_excluded;
 
         runtime
             .db
@@ -210,7 +211,21 @@ impl AppState {
             .upsert_document(parsed_to_upsert_input(parsed))
             .await?;
 
+        {
+            let active = self.active_doc_path.read().await;
+            let normalized_input = normalize_rel_path(&path);
+            let normalized_doc = normalize_rel_path(&doc_path);
+            if active.as_deref() == Some(normalized_doc.as_str())
+                || active.as_deref() == Some(normalized_input.as_str())
+                || active.as_deref() == Some(path.as_str())
+            {
+                self.active_doc_ai_excluded
+                    .store(ai_excluded, Ordering::Relaxed);
+            }
+        }
+
         if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
             let _ = handle.emit(
                 "vault:index-updated",
                 VaultIndexUpdatedPayload {
@@ -258,6 +273,7 @@ impl AppState {
         }
 
         if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
             let _ = handle.emit(
                 "vault:index-updated",
                 VaultIndexUpdatedPayload {
@@ -366,6 +382,7 @@ impl AppState {
         }
 
         if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
             let mut changed_paths: Vec<String> = changed_set.into_iter().collect();
             changed_paths.sort();
             let _ = handle.emit(
@@ -554,6 +571,7 @@ impl AppState {
                 .await?;
 
         if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
             if receipt.imported_docs > 0 {
                 let changed_paths: Vec<String> = runtime
                     .vault
@@ -585,4 +603,87 @@ impl AppState {
 fn normalize_rel_path(path: &str) -> String {
     let replaced = path.trim().replace('\\', "/");
     replaced.strip_prefix("./").unwrap_or(&replaced).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ambra_ai::MockAiClient;
+    use ambra_core::AppPaths;
+    use std::sync::Arc;
+    use tempfile::tempdir;
+
+    use crate::secrets::MemoryKeyringStore;
+
+    #[tokio::test]
+    async fn vault_write_doc_refreshes_active_doc_ai_excluded_immediately() {
+        let tmp = tempdir().unwrap();
+        let exe_dir = tmp.path().join("bin");
+        let app_data = tmp.path().join("AppData");
+        let local_app_data = tmp.path().join("LocalAppData");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let paths = AppPaths::resolve(&exe_dir, &app_data, &local_app_data);
+        let state = AppState::load_or_init_with(
+            paths,
+            Arc::new(MockAiClient::new()),
+            Arc::new(MemoryKeyringStore::new()),
+        )
+        .unwrap();
+
+        let vault_dir = tmp.path().join("Vault");
+        state
+            .open_vault_runtime(&vault_dir, true, None)
+            .await
+            .unwrap();
+
+        state
+            .vault_create_doc(
+                "notes/ActiveNote.md".to_string(),
+                Some("# Active Note\n\nNormal content".to_string()),
+                None,
+            )
+            .await
+            .unwrap();
+        state
+            .set_active_doc(Some("./notes\\ActiveNote.md".to_string()))
+            .await
+            .unwrap();
+        assert!(!state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        state
+            .vault_write_doc(
+                "notes/ActiveNote.md".to_string(),
+                "---\nai_processing: false\n---\nPrivate content".to_string(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        state
+            .vault_write_doc(
+                "notes/ActiveNote.md".to_string(),
+                "# Active Note\n\nPublic again".to_string(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(!state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        state
+            .vault_write_doc(
+                "notes/Other.md".to_string(),
+                "---\nai_processing: false\n---\nOther private".to_string(),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(!state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        let taken = state.active_vault.write().await.take();
+        if let Some(mut rt) = taken {
+            rt.shutdown();
+            rt.db.flush().await.unwrap();
+        }
+    }
 }

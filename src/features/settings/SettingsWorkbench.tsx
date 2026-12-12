@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { Globe, Layers, Shield, Sliders } from "lucide-react";
-import { GlassCard } from "../../components";
-import { useSettingsStore } from "../../stores/settingsStore";
+import { BrowserBridgePanel } from "./BrowserBridgePanel";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
 import { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
 import { ScreenSenseConsole } from "./ScreenSenseConsole";
@@ -24,9 +23,6 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
   initialSection = "all",
 }) => {
   const [section, setSection] = useState<SettingsSectionFilter>(initialSection);
-  const config = useSettingsStore((s) => s.config);
-  const bridgeEnabled = config?.browserBridge?.enabled ?? true;
-  const bridgePort = config?.browserBridge?.port ?? 27183;
 
   const showModels = section === "all" || section === "models";
   const showScreenSense = section === "all" || section === "screen-sense";
@@ -91,36 +87,7 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
           {showPrivacyBridge && (
             <>
               <PrivacyBlacklistEditor />
-
-              <GlassCard
-                padding="md"
-                className="ambra-settings-section ambra-bridge-placeholder"
-                data-testid="browser-bridge-placeholder"
-              >
-                <div className="ambra-section-head-row">
-                  <div>
-                    <h2 className="ambra-section-title">
-                      <Globe size={15} />
-                      <span>浏览器扩展本地桥接（127.0.0.1 HTTP Bridge）</span>
-                    </h2>
-                    <p className="ambra-muted-copy">
-                      兼容 Chrome / Edge 网页划词与 AI 对话采集扩展，仅绑定本机回环地址并通过 Keyring Token 鉴权。
-                    </p>
-                  </div>
-                  <span className="ambra-chip">
-                    {bridgeEnabled ? "已配置就绪" : "已禁用"} · 127.0.0.1:{bridgePort}
-                  </span>
-                </div>
-                <div className="ambra-privacy-notice">
-                  <Globe size={15} />
-                  <div>
-                    <strong>配对令牌与实时连接面板将在 M5（W8）接入运行态服务</strong>
-                    <p>
-                      当前配置端点：<code>http://127.0.0.1:{bridgePort}</code>。完成后可在此查看配对码、重置 Token 与验证扩展连接。
-                    </p>
-                  </div>
-                </div>
-              </GlassCard>
+              <BrowserBridgePanel />
             </>
           )}
         </div>

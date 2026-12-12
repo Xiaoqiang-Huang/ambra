@@ -256,6 +256,7 @@ impl ActiveVaultRuntime {
     }
 }
 
+#[derive(Clone)]
 pub struct AppState {
     pub paths: AppPaths,
     pub config: Arc<RwLock<AppConfig>>,
@@ -268,6 +269,8 @@ pub struct AppState {
     pub companion: Arc<CompanionRuntime>,
     pub ai_client: Arc<dyn AiClient>,
     pub secret_store: Arc<dyn SecretStore>,
+    pub bridge: Arc<crate::bridge::BridgeRuntime>,
+    pub app_handle: Arc<Mutex<Option<AppHandle>>>,
 }
 
 impl AppState {
@@ -285,6 +288,9 @@ impl AppState {
         let config = load_config_from_disk(&paths.config_path)?;
         let screen_reader = Arc::new(VisionStateService::default());
         let companion = Arc::new(CompanionRuntime::new(screen_reader.clone()));
+        let bridge = Arc::new(crate::bridge::BridgeRuntime::new(
+            config.browser_bridge.port,
+        ));
         Ok(Self {
             paths,
             config: Arc::new(RwLock::new(config)),
@@ -297,7 +303,17 @@ impl AppState {
             companion,
             ai_client,
             secret_store,
+            bridge,
+            app_handle: Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub fn set_app_handle(&self, handle: &AppHandle) {
+        let mut guard = self
+            .app_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(handle.clone());
     }
 
     pub async fn get_config(&self) -> AppConfig {
@@ -308,11 +324,20 @@ impl AppState {
         &self,
         patch: serde_json::Value,
     ) -> Result<AppConfig, AmbraError> {
-        let mut cfg = self.config.write().await;
-        let mut next = cfg.clone();
-        next.apply_settings_patch(patch)?;
-        save_config_to_disk(&self.paths.config_path, &next)?;
-        *cfg = next.clone();
+        let (prev_bridge, next) = {
+            let mut cfg = self.config.write().await;
+            let prev_bridge = cfg.browser_bridge.clone();
+            let mut next = cfg.clone();
+            next.apply_settings_patch(patch)?;
+            save_config_to_disk(&self.paths.config_path, &next)?;
+            *cfg = next.clone();
+            (prev_bridge, next)
+        };
+
+        if prev_bridge != next.browser_bridge {
+            let _ = self.start_or_restart_bridge(None).await;
+        }
+
         Ok(next)
     }
 
@@ -330,6 +355,10 @@ impl AppState {
         create_if_missing: bool,
         app_handle: Option<&tauri::AppHandle>,
     ) -> Result<VaultInfo, AmbraError> {
+        if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
+        }
+
         if create_if_missing {
             if !vault_root.exists() {
                 std::fs::create_dir_all(vault_root).map_err(|e| {
@@ -504,6 +533,7 @@ impl AppState {
                             watcher_ai.clone(),
                             watcher_secrets.clone(),
                             watcher_db.clone(),
+                            watcher_app_handle.clone(),
                         );
                     }
                 }
@@ -608,11 +638,17 @@ impl AppState {
     }
 
     pub fn spawn_background_embedding(&self, db: &DbHandle) {
+        let app_handle = self
+            .app_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         spawn_background_embedding_task(
             self.config.clone(),
             self.ai_client.clone(),
             self.secret_store.clone(),
             db.clone(),
+            app_handle,
         );
     }
 
@@ -628,7 +664,13 @@ impl AppState {
         }
         let account = slot_secret_account("embedding")?;
         let api_key = self.secret_store.get_secret(&account).ok().flatten();
-        ambra_memory::embed_pending_memories_batch(
+        let prev_dim = runtime
+            .db
+            .read(ambra_db::vec::current_embedding_dim)
+            .await
+            .ok()
+            .flatten();
+        let count = ambra_memory::embed_pending_memories_batch(
             &runtime.db,
             self.ai_client.as_ref(),
             slot,
@@ -636,7 +678,24 @@ impl AppState {
             batch_size,
             Some(config.budgets.daily_embedding_limit),
         )
-        .await
+        .await?;
+        if count > 0 {
+            if let Some(old_dim) = prev_dim {
+                if let Ok(Some(new_dim)) =
+                    runtime.db.read(ambra_db::vec::current_embedding_dim).await
+                {
+                    if new_dim != old_dim {
+                        let app_handle = self
+                            .app_handle
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .clone();
+                        emit_embedding_rebuild(app_handle.as_ref(), new_dim, &slot.model);
+                    }
+                }
+            }
+        }
+        Ok(count)
     }
 
     pub async fn pause_screen_sense(
@@ -860,11 +919,24 @@ pub(crate) fn parsed_to_upsert_input(parsed: ParsedVaultDoc) -> UpsertDocumentIn
     }
 }
 
+fn emit_embedding_rebuild(app_handle: Option<&AppHandle>, new_dim: usize, model: &str) {
+    if let Some(handle) = app_handle {
+        let _ = handle.emit(
+            "memory:embedding-rebuild",
+            serde_json::json!({
+                "newDim": new_dim,
+                "model": model,
+            }),
+        );
+    }
+}
+
 fn spawn_background_embedding_task(
     config_lock: Arc<RwLock<AppConfig>>,
     ai_client: Arc<dyn AiClient>,
     secret_store: Arc<dyn SecretStore>,
     db: DbHandle,
+    app_handle: Option<AppHandle>,
 ) {
     tokio::spawn(async move {
         let config = config_lock.read().await.clone();
@@ -931,8 +1003,11 @@ fn spawn_background_embedding_task(
                 break;
             }
 
-            if db.ensure_vector_tables(dim, &slot.model).await.is_err() {
+            let Ok(rebuilt) = db.ensure_vector_tables(dim, &slot.model).await else {
                 break;
+            };
+            if rebuilt {
+                emit_embedding_rebuild(app_handle.as_ref(), dim, &slot.model);
             }
 
             let items: Vec<(i64, Vec<f32>)> = pending
@@ -947,6 +1022,11 @@ fn spawn_background_embedding_task(
         }
 
         for _ in 0..MAX_EMBEDDING_BATCHES_PER_RUN {
+            let prev_dim = db
+                .read(ambra_db::vec::current_embedding_dim)
+                .await
+                .ok()
+                .flatten();
             match ambra_memory::embed_pending_memories_batch(
                 &db,
                 ai_client.as_ref(),
@@ -958,7 +1038,17 @@ fn spawn_background_embedding_task(
             .await
             {
                 Ok(0) | Err(_) => break,
-                Ok(_) => {}
+                Ok(_) => {
+                    if let Some(old_dim) = prev_dim {
+                        if let Ok(Some(new_dim)) =
+                            db.read(ambra_db::vec::current_embedding_dim).await
+                        {
+                            if new_dim != old_dim {
+                                emit_embedding_rebuild(app_handle.as_ref(), new_dim, &slot.model);
+                            }
+                        }
+                    }
+                }
             }
         }
     });

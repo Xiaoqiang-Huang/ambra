@@ -173,6 +173,7 @@ export function App({
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     let unlistenScreen: (() => void) | undefined;
+    let unlistenCandidates: (() => void) | undefined;
 
     const bootstrap = async () => {
       const cfg = await useSettingsStore.getState().loadSettings();
@@ -210,6 +211,22 @@ export function App({
           unlistenScreen = stopScreen;
         }
       }
+
+      if (!cancelled && cfg?.vaultPath) {
+        const pending = await useMemoryStore
+          .getState()
+          .loadCandidates("pending");
+        if (!cancelled && (loadedScreenStatus || pending.length > 0)) {
+          const stopCandidates = await useMemoryStore
+            .getState()
+            .subscribeCandidateEvents();
+          if (cancelled) {
+            stopCandidates();
+          } else {
+            unlistenCandidates = stopCandidates;
+          }
+        }
+      }
     };
 
     void bootstrap();
@@ -218,6 +235,7 @@ export function App({
       cancelled = true;
       unlisten?.();
       unlistenScreen?.();
+      unlistenCandidates?.();
     };
   }, [autoBootstrap, initialOnboardingCompleted, route]);
 

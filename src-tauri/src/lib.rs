@@ -1,3 +1,4 @@
+pub mod bridge;
 pub mod commands;
 pub mod scheduler;
 pub mod secrets;
@@ -69,6 +70,15 @@ pub fn run() {
                 }
             }
 
+            let app_handle_for_bridge = app.handle().clone();
+            if let Err(err) = tauri::async_runtime::block_on(async {
+                app_state
+                    .start_or_restart_bridge(Some(app_handle_for_bridge))
+                    .await
+            }) {
+                eprintln!("[Ambra] Local HTTP bridge startup warning: {err}");
+            }
+
             app.manage(app_state);
             tray::setup_tray(app)?;
             tray::register_global_capture_shortcut(app, &global_shortcut);
@@ -83,6 +93,8 @@ pub fn run() {
             commands::settings::ai_has_secret,
             commands::settings::ai_test_connection,
             commands::settings::ai_detect_local_ollama,
+            commands::settings::bridge_get_connection_info,
+            commands::settings::bridge_regenerate_token,
             commands::vault::vault_open_or_create,
             commands::vault::vault_get_tree,
             commands::vault::vault_read_doc,

@@ -1113,4 +1113,69 @@ mod tests {
                     && reason.contains("deep_focus_wrap_up")
         ));
     }
+
+    #[tokio::test]
+    async fn midnight_wrap_quiet_hours_exact_boundaries() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let mock_ai = MockAiClient::new();
+        let reader = Arc::new(StubReader::new(FocusSnapshot::default()));
+        let runtime = CompanionRuntime::new(reader);
+        let cfg = AppConfig::default(); // 23:30 .. 08:00
+        let now_utc = base_time_utc();
+        let today = "2026-12-12";
+
+        assert!(!is_in_quiet_hours(
+            NaiveTime::from_hms_opt(23, 29, 0).unwrap(),
+            "23:30",
+            "08:00"
+        ));
+        assert!(is_in_quiet_hours(
+            NaiveTime::from_hms_opt(23, 30, 0).unwrap(),
+            "23:30",
+            "08:00"
+        ));
+        assert!(is_in_quiet_hours(
+            NaiveTime::from_hms_opt(7, 59, 0).unwrap(),
+            "23:30",
+            "08:00"
+        ));
+        assert!(!is_in_quiet_hours(
+            NaiveTime::from_hms_opt(8, 0, 0).unwrap(),
+            "23:30",
+            "08:00"
+        ));
+
+        for (hh, mm, expect_quiet) in [
+            (23, 29, false),
+            (23, 30, true),
+            (7, 59, true),
+            (8, 0, false),
+        ] {
+            let dec = ProactivePulseEngine::tick_at(
+                &db,
+                &runtime,
+                &cfg,
+                &mock_ai,
+                None,
+                None,
+                now_utc,
+                NaiveTime::from_hms_opt(hh, mm, 0).unwrap(),
+                today,
+                ProactivePulseOptions::default(),
+            )
+            .await
+            .unwrap();
+            if expect_quiet {
+                assert_eq!(
+                    dec,
+                    PulseDecision::Suppressed(PulseSuppressionReason::QuietHours)
+                );
+            } else {
+                assert_ne!(
+                    dec,
+                    PulseDecision::Suppressed(PulseSuppressionReason::QuietHours)
+                );
+            }
+        }
+    }
 }

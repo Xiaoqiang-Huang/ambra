@@ -1,3 +1,4 @@
+export { BrowserBridgePanel } from "./BrowserBridgePanel";
 export { ModelSlotsPanel } from "./ModelSlotsPanel";
 export type { ModelSlotsPanelProps } from "./ModelSlotsPanel";
 export { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";

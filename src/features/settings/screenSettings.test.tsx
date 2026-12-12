@@ -11,6 +11,7 @@ import {
   useScreenSenseStore,
 } from "../../stores/screenSenseStore";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { BrowserBridgePanel } from "./BrowserBridgePanel";
 import { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
 import { ScreenSenseConsole } from "./ScreenSenseConsole";
 import { SettingsWorkbench } from "./SettingsWorkbench";
@@ -108,11 +109,9 @@ function makeStatus(
     state: "off",
     activeApp: null,
     cacheStats: {
-      stagingBytes: 4 * 1024 * 1024,
-      ringBytes: 0,
-      totalBytes: 4 * 1024 * 1024,
-      maxBytes: 20 * 1024 * 1024,
+      bytesUsed: 4 * 1024 * 1024,
       fileCount: 3,
+      maxBytes: 20 * 1024 * 1024,
     },
     budget: {
       date: getLocalDateString(),
@@ -299,12 +298,9 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
       state: "active",
       cacheStats: {
         bytesUsed: 10 * 1024 * 1024,
-        stagingBytes: 10 * 1024 * 1024,
-        ringBytes: 0,
-        totalBytes: 10 * 1024 * 1024,
-        maxBytes: 20 * 1024 * 1024,
         fileCount: 7,
-      } as ScreenSenseStatusDto["cacheStats"] & { bytesUsed: number },
+        maxBytes: 20 * 1024 * 1024,
+      },
       budget: {
         date: getLocalDateString(),
         bucket: "screen_vlm",
@@ -343,11 +339,9 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
         status = {
           ...status,
           cacheStats: {
-            stagingBytes: 0,
-            ringBytes: 0,
-            totalBytes: 0,
-            maxBytes: 20 * 1024 * 1024,
+            bytesUsed: 0,
             fileCount: 0,
+            maxBytes: 20 * 1024 * 1024,
           },
         };
         return status.cacheStats;
@@ -529,13 +523,20 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
     });
   });
 
-  it("renders SettingsWorkbench combining ModelSlotsPanel, ScreenSenseConsole, PrivacyBlacklistEditor, and Browser Bridge placeholder", async () => {
+  it("renders SettingsWorkbench combining ModelSlotsPanel, ScreenSenseConsole, PrivacyBlacklistEditor, and BrowserBridgePanel", async () => {
     const config = makeConfig();
     const status = makeStatus();
     mockInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "settings_get") return config;
       if (cmd === "screen_get_status") return status;
       if (cmd === "ai_has_secret") return false;
+      if (cmd === "bridge_get_connection_info") {
+        return {
+          running: true,
+          endpoint: "http://127.0.0.1:27183",
+          token: "ambra_bridge_tok_0123456789abcdef",
+        };
+      }
       return null;
     });
 
@@ -546,9 +547,12 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
     });
     expect(screen.getByTestId("screen-sense-console")).toBeInTheDocument();
     expect(screen.getByTestId("privacy-blacklist-editor")).toBeInTheDocument();
-    expect(screen.getByTestId("browser-bridge-placeholder")).toHaveTextContent(
-      "127.0.0.1:27183",
-    );
+    await waitFor(() => {
+      expect(screen.getByTestId("browser-bridge-panel")).toHaveTextContent(
+        "127.0.0.1:27183",
+      );
+    });
+    expect(screen.getByTestId("bridge-status-badge")).toHaveTextContent("运行中");
 
     // Filter tabs
     fireEvent.click(screen.getByRole("tab", { name: "屏幕感知与预算" }));
@@ -558,7 +562,7 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
     fireEvent.click(screen.getByRole("tab", { name: "隐私黑名单与桥接" }));
     expect(screen.queryByTestId("screen-sense-console")).not.toBeInTheDocument();
     expect(screen.getByTestId("privacy-blacklist-editor")).toBeInTheDocument();
-    expect(screen.getByTestId("browser-bridge-placeholder")).toBeInTheDocument();
+    expect(screen.getByTestId("browser-bridge-panel")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "模型与外观" }));
     expect(screen.getByTestId("model-slots-panel")).toBeInTheDocument();
@@ -569,15 +573,167 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
     expect(screen.getByTestId("screen-sense-console")).toBeInTheDocument();
   });
 
+  it("manages BrowserBridgePanel connection info, token mask/copy/regenerate, and port/enabled settings", async () => {
+    let config = makeConfig();
+    let bridgeRunning = true;
+    let bridgeToken = "ambra_secret_token_abcdef123456";
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "settings_get") return config;
+      if (cmd === "bridge_get_connection_info") {
+        return {
+          running: bridgeRunning,
+          endpoint: `http://127.0.0.1:${config.browserBridge.port}`,
+          token: bridgeToken,
+        };
+      }
+      if (cmd === "bridge_regenerate_token") {
+        bridgeToken = "ambra_rotated_token_xyz987654321";
+        return {
+          endpoint: `http://127.0.0.1:${config.browserBridge.port}`,
+          token: bridgeToken,
+        };
+      }
+      if (cmd === "settings_update") {
+        const patch = (args?.patch ?? {}) as {
+          browserBridge?: Partial<AppConfig["browserBridge"]>;
+        };
+        config = {
+          ...config,
+          browserBridge: {
+            ...config.browserBridge,
+            ...(patch.browserBridge ?? {}),
+          },
+        };
+        bridgeRunning = config.browserBridge.enabled;
+        return config;
+      }
+      return null;
+    });
+
+    render(
+      <>
+        <BrowserBridgePanel />
+        <ToastContainer />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("bridge-status-badge")).toHaveTextContent(
+        "运行中",
+      );
+    });
+    expect(screen.getByTestId("bridge-endpoint-value")).toHaveTextContent(
+      "http://127.0.0.1:27183",
+    );
+    expect(screen.getByTestId("bridge-token-value").textContent).toMatch(
+      /^•+$/,
+    );
+
+    // Show/hide token toggle
+    fireEvent.click(screen.getByRole("button", { name: "显示配对令牌" }));
+    expect(screen.getByTestId("bridge-token-value")).toHaveTextContent(
+      "ambra_secret_token_abcdef123456",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "隐藏配对令牌" }));
+    expect(screen.getByTestId("bridge-token-value").textContent).toMatch(
+      /^•+$/,
+    );
+
+    // Copy endpoint & token
+    fireEvent.click(screen.getByRole("button", { name: "复制端点" }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith("http://127.0.0.1:27183");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "复制令牌" }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(
+        "ambra_secret_token_abcdef123456",
+      );
+    });
+
+    // Regenerate token
+    fireEvent.click(screen.getByRole("button", { name: "重新生成配对令牌" }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("bridge_regenerate_token");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "显示配对令牌" }));
+    expect(screen.getByTestId("bridge-token-value")).toHaveTextContent(
+      "ambra_rotated_token_xyz987654321",
+    );
+
+    // Invalid port rejected locally
+    fireEvent.change(screen.getByLabelText("桥接端口"), {
+      target: { value: "80" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存端口" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("1024–65535");
+
+    // Valid port saved
+    fireEvent.change(screen.getByLabelText("桥接端口"), {
+      target: { value: "27999" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存端口" }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("settings_update", {
+        patch: { browserBridge: { port: 27999 } },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("bridge-endpoint-value")).toHaveTextContent(
+        "http://127.0.0.1:27999",
+      );
+    });
+
+    // Toggle bridge disabled
+    const toggle = screen.getByTestId("bridge-enabled-toggle");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("settings_update", {
+        patch: { browserBridge: { enabled: false } },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("bridge-status-badge")).toHaveTextContent(
+        "未启动",
+      );
+    });
+  });
+
+  it("handles BrowserBridgePanel IPC error state cleanly", async () => {
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "settings_get") return makeConfig();
+      if (cmd === "bridge_get_connection_info") {
+        throw { code: "Validation", message: "Bridge keyring unavailable" };
+      }
+      return null;
+    });
+
+    render(<BrowserBridgePanel />);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Bridge keyring unavailable",
+      );
+    });
+    expect(screen.getByTestId("bridge-status-badge")).toHaveTextContent(
+      "未启动",
+    );
+  });
+
   it("handles screenSenseStore error branches, cache stat helpers, and status-changed events", async () => {
     expect(getCacheBytesUsed(null)).toBe(0);
     expect(
       getCacheBytesUsed({
-        stagingBytes: 100,
-        ringBytes: 50,
-        totalBytes: 150,
-        maxBytes: 1000,
+        bytesUsed: 150,
         fileCount: 1,
+        maxBytes: 1000,
       }),
     ).toBe(150);
 

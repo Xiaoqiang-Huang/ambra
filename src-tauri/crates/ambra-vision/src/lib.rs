@@ -189,6 +189,7 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
         rt.paused_until = paused_until;
         if paused_until.is_some() {
             rt.last_state = ScreenSenseRunState::Paused;
+            self.vision_state.update_snapshot(FocusSnapshot::default());
         }
     }
 
@@ -211,6 +212,7 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
         let mut rt = self.runtime.lock().await;
         if !config.enabled {
             rt.last_state = ScreenSenseRunState::Off;
+            self.vision_state.update_snapshot(FocusSnapshot::default());
             return Ok(L0TickResult {
                 state: ScreenSenseRunState::Off,
                 frame_captured: false,
@@ -223,6 +225,7 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
         if let Some(until) = rt.paused_until {
             if now_utc < until {
                 rt.last_state = ScreenSenseRunState::Paused;
+                self.vision_state.update_snapshot(FocusSnapshot::default());
                 return Ok(L0TickResult {
                     state: ScreenSenseRunState::Paused,
                     frame_captured: false,
@@ -575,9 +578,11 @@ mod tests {
         )
         .unwrap();
 
-        let mut cfg = ScreenSenseConfig::default();
-        cfg.enabled = true;
-        cfg.consent_version = Some(1);
+        let cfg = ScreenSenseConfig {
+            enabled: true,
+            consent_version: Some(1),
+            ..Default::default()
+        };
 
         let t0 = Utc.with_ymd_and_hms(2026, 12, 12, 10, 0, 0).unwrap();
         let local0 = Local.with_ymd_and_hms(2026, 12, 12, 10, 0, 0).unwrap();
@@ -699,9 +704,11 @@ mod tests {
         )
         .unwrap();
 
-        let mut cfg = ScreenSenseConfig::default();
-        cfg.enabled = true;
-        cfg.consent_version = Some(1);
+        let cfg = ScreenSenseConfig {
+            enabled: true,
+            consent_version: Some(1),
+            ..Default::default()
+        };
 
         let t0 = Utc.with_ymd_and_hms(2026, 12, 12, 14, 0, 0).unwrap();
         let l0 = Local.with_ymd_and_hms(2026, 12, 12, 14, 0, 0).unwrap();
@@ -772,5 +779,85 @@ mod tests {
         let snap = vision_state.current_focus_snapshot().await.unwrap();
         assert_eq!(snap.app_name, "Code.exe");
         assert!(snap.focus_score > 0);
+    }
+
+    #[tokio::test]
+    async fn pause_resets_vision_state_snapshot_to_default() {
+        let tmp = tempdir().unwrap();
+        let vault = tmp.path().join("Vault");
+        let cache = tmp.path().join("Cache");
+        std::fs::create_dir_all(&vault).unwrap();
+
+        let db = DbHandle::open_in_memory().unwrap();
+        let win_source = MockWindowSource::new(ActiveWindowSnapshot {
+            app_name: "Code.exe".to_string(),
+            window_title: "main.rs".to_string(),
+            width: 1200,
+            height: 800,
+            ..Default::default()
+        });
+        let screen_source = MockScreenSource::new(
+            vec![MonitorDescriptor {
+                id: "m1".to_string(),
+                name: "\\\\.\\DISPLAY1".to_string(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                is_primary: true,
+            }],
+            solid_rgba(25, 35, 50),
+        );
+        let ai = MockAiClient::new();
+        let vision_state = VisionStateService::default();
+
+        let engine = ScreenSenseEngine::new(
+            db,
+            vault,
+            &cache,
+            win_source,
+            screen_source,
+            ai,
+            vision_state.clone(),
+        )
+        .unwrap();
+
+        let cfg = ScreenSenseConfig {
+            enabled: true,
+            consent_version: Some(1),
+            ..Default::default()
+        };
+
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 12, 15, 0, 0).unwrap();
+        let l0 = Local.with_ymd_and_hms(2026, 12, 12, 15, 0, 0).unwrap();
+        engine
+            .process_l0_tick_at(t0, l0, &cfg, false)
+            .await
+            .unwrap();
+        let pre_pause = vision_state.current_focus_snapshot().await.unwrap();
+        assert_eq!(pre_pause.app_name, "Code.exe");
+        assert!(pre_pause.focus_score > 0);
+
+        engine
+            .set_paused_until(Some(t0 + chrono::Duration::minutes(30)))
+            .await;
+        let tick = engine
+            .process_l0_tick_at(
+                t0 + chrono::Duration::seconds(15),
+                l0 + chrono::Duration::seconds(15),
+                &cfg,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(tick.state, ScreenSenseRunState::Paused);
+        let during_pause = vision_state.current_focus_snapshot().await.unwrap();
+        assert!(during_pause.app_name.is_empty());
+        assert!(during_pause.window_title.is_empty());
+        assert_eq!(during_pause.idle_sec, 0);
+        assert!(!during_pause.is_fullscreen);
+        assert_eq!(during_pause.focus_score, 0);
+        assert!(!during_pause.stuck_signal);
+        assert!(!during_pause.active_ambra_doc_excluded);
     }
 }

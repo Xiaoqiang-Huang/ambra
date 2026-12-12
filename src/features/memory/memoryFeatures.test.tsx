@@ -68,8 +68,6 @@ function makeMemory(
     sceneId: null,
     sourceRefs: ["日记/2026-12-01.md"],
     tags: ["习惯"],
-    fingerprint: `fp-${id}`,
-    embeddingStatus: "ready",
     updatedAt: "2026-12-12T04:00:00Z",
     ...overrides,
   };
@@ -89,7 +87,6 @@ function makeCandidate(
     confidence: 0.76,
     salience: 0.68,
     sourceRefs: ["日记/2026-12-11.md"],
-    suppressionHash: `supp-${id}`,
     status: "pending",
     promotedMemoryId: null,
     createdAt: "2026-12-11T10:00:00Z",
