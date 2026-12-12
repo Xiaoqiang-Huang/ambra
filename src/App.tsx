@@ -160,6 +160,9 @@ export function App({
     initialOnboardingCompleted ?? true,
   );
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  const [pendingSearchQuery, setPendingSearchQuery] = useState<
+    string | undefined
+  >(undefined);
   const pendingCandidateCount = useMemoryStore((s) => s.pendingCount);
   const storeScreenStatus = useScreenSenseStore((s) => s.status);
 
@@ -255,6 +258,16 @@ export function App({
       if (key === "f" && e.shiftKey) {
         e.preventDefault();
         setActiveTab("search");
+        return;
+      }
+      if (key === "," && !e.shiftKey) {
+        e.preventDefault();
+        setActiveTab("settings");
+        return;
+      }
+      if (key === "\\" && !e.shiftKey) {
+        e.preventDefault();
+        setLeftCollapsed((v) => !v);
       }
     };
 
@@ -263,7 +276,13 @@ export function App({
   }, [route]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    setTheme((prev) => {
+      const next = prev === "light" ? "dark" : "light";
+      if (useSettingsStore.getState().config) {
+        void useSettingsStore.getState().updateSettings({ theme: next });
+      }
+      return next;
+    });
   };
 
   if (route === "quick-capture") {
@@ -330,12 +349,21 @@ export function App({
         <VaultWorkbench
           theme={theme}
           onOpenQuickSwitcher={() => setQuickSwitcherOpen(true)}
+          onSearchTag={(tag) => {
+            setPendingSearchQuery(`#${tag}`);
+            setActiveTab("search");
+          }}
         />
       );
     }
 
     if (activeTab === "search") {
-      return <GlobalSearch onOpenNote={() => setActiveTab("editor")} />;
+      return (
+        <GlobalSearch
+          initialQuery={pendingSearchQuery}
+          onOpenNote={() => setActiveTab("editor")}
+        />
+      );
     }
 
     if (activeTab === "graph") {
@@ -348,7 +376,7 @@ export function App({
           className="ambra-memory-tab-host"
           data-testid="default-center-paper"
         >
-          <MemoryWorkbench />
+          <MemoryWorkbench onOpenSourceNote={() => setActiveTab("editor")} />
         </div>
       );
     }
@@ -584,7 +612,12 @@ export function App({
               className="ambra-cabin-body"
               data-testid={customCabin === null ? "default-right-cabin" : undefined}
             >
-              {customCabin ?? <ChatCabin autoInit={autoBootstrap} />}
+              {customCabin ?? (
+                <ChatCabin
+                  autoInit={autoBootstrap}
+                  onNavigateToEditor={() => setActiveTab("editor")}
+                />
+              )}
             </div>
           </>
         )}

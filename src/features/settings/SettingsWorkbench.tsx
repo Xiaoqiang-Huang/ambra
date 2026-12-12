@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Globe, Layers, Shield, Sliders } from "lucide-react";
+import { Globe, HeartHandshake, Layers, Shield, Sliders } from "lucide-react";
 import { BrowserBridgePanel } from "./BrowserBridgePanel";
+import { CompanionMemorySettingsPanel } from "./CompanionMemorySettingsPanel";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
 import { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
 import { ScreenSenseConsole } from "./ScreenSenseConsole";
@@ -8,6 +9,7 @@ import { ScreenSenseConsole } from "./ScreenSenseConsole";
 export type SettingsSectionFilter =
   | "all"
   | "models"
+  | "companion-memory"
   | "screen-sense"
   | "privacy-bridge";
 
@@ -25,6 +27,8 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
   const [section, setSection] = useState<SettingsSectionFilter>(initialSection);
 
   const showModels = section === "all" || section === "models";
+  const showCompanionMemory =
+    section === "all" || section === "companion-memory";
   const showScreenSense = section === "all" || section === "screen-sense";
   const showPrivacyBridge = section === "all" || section === "privacy-bridge";
 
@@ -58,6 +62,16 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
         <button
           type="button"
           role="tab"
+          aria-selected={section === "companion-memory"}
+          className={`ambra-memory-subtab${section === "companion-memory" ? " is-active" : ""}`}
+          onClick={() => setSection("companion-memory")}
+        >
+          <HeartHandshake size={13} />
+          <span>陪伴与记忆</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={section === "screen-sense"}
           className={`ambra-memory-subtab${section === "screen-sense" ? " is-active" : ""}`}
           onClick={() => setSection("screen-sense")}
@@ -81,8 +95,9 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
         <ModelSlotsPanel theme={theme} onThemeChange={onThemeChange} />
       )}
 
-      {(showScreenSense || showPrivacyBridge) && (
+      {(showCompanionMemory || showScreenSense || showPrivacyBridge) && (
         <div className="ambra-gallery-paper ambra-settings-panel">
+          {showCompanionMemory && <CompanionMemorySettingsPanel />}
           {showScreenSense && <ScreenSenseConsole />}
           {showPrivacyBridge && (
             <>

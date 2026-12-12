@@ -192,8 +192,8 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
               value={activeTheme}
               onChange={(e) => void handleThemeSelect(e.target.value as ThemeMode)}
             >
-              <option value="light">Light Nebula（浅色）</option>
-              <option value="dark">Dark Obsidian（深色）</option>
+              <option value="light">暖羊皮纸 · 琥珀浅色 (Light)</option>
+              <option value="dark">黑曜石树脂 · 蜜珀深色 (Dark)</option>
               <option value="system">跟随系统（System）</option>
             </select>
           </label>
@@ -340,7 +340,7 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
                 </label>
               </div>
 
-              <div className="ambra-form-grid">
+              <div className="ambra-form-grid ambra-slot-form-grid">
                 <label className="ambra-field">
                   <span className="ambra-field-label">供应商</span>
                   <select

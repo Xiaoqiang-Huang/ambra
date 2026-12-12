@@ -3,6 +3,8 @@ import {
   Activity,
   AlertCircle,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   FileText,
   Layers,
@@ -64,6 +66,23 @@ function analysisModeLabel(mode: ScreenActivityBlockDto["analysisMode"]): string
   if (mode === "vlm-grid") return "VLM 2×2 拼图";
   if (mode === "l0-text-fallback") return "L0 文本降级";
   return mode;
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const parts = isoDate.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  const utc = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  return utc.toISOString().slice(0, 10);
+}
+
+function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
@@ -152,16 +171,43 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
           </p>
         </div>
 
-        <label className="ambra-timeline-date-picker">
-          <Calendar size={14} />
-          <input
-            type="date"
-            className="ambra-input ambra-input--sm"
-            aria-label="选择日期"
-            value={timelineDate}
-            onChange={(e) => handleDateChange(e.target.value)}
-          />
-        </label>
+        <div className="ambra-timeline-date-bar">
+          <button
+            type="button"
+            className="ambra-icon-btn"
+            aria-label="前一天"
+            title="前一天"
+            onClick={() => handleDateChange(shiftIsoDate(timelineDate, -1))}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <label className="ambra-timeline-date-picker">
+            <Calendar size={14} />
+            <input
+              type="date"
+              className="ambra-input ambra-input--sm"
+              aria-label="选择日期"
+              value={timelineDate}
+              onChange={(e) => handleDateChange(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="ambra-icon-btn"
+            aria-label="后一天"
+            title="后一天"
+            onClick={() => handleDateChange(shiftIsoDate(timelineDate, 1))}
+          >
+            <ChevronRight size={15} />
+          </button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => handleDateChange(todayIsoDate())}
+          >
+            今天
+          </Button>
+        </div>
       </header>
 
       {/* Quick Privacy Status Bar */}
