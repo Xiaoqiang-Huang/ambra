@@ -16,6 +16,7 @@ import {
   Sun,
 } from "lucide-react";
 import { ToastContainer } from "./components";
+import { MemoryWorkbench } from "./features/memory";
 import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
 import { ModelSlotsPanel } from "./features/settings/ModelSlotsPanel";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./features/vault";
 import { formatAmbraError, quickCaptureSave } from "./lib/ipc";
 import type { ScreenSenseStatusDto } from "./lib/types";
+import { useMemoryStore } from "./stores/memoryStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useVaultStore } from "./stores/vaultStore";
 import "./styles/luminous-glass.css";
@@ -219,6 +221,7 @@ export function App({
     initialOnboardingCompleted ?? true,
   );
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  const pendingCandidateCount = useMemoryStore((s) => s.pendingCount);
 
   const route = initialRoute ?? detectAppRoute();
 
@@ -365,6 +368,17 @@ export function App({
       return <GraphView onOpenNote={() => setActiveTab("editor")} />;
     }
 
+    if (activeTab === "memory") {
+      return (
+        <div
+          className="ambra-memory-tab-host"
+          data-testid="default-center-paper"
+        >
+          <MemoryWorkbench />
+        </div>
+      );
+    }
+
     return (
       <article className="ambra-gallery-paper" data-testid="default-center-paper">
         <div className="ambra-chip is-purple">Ambra Luminous Glass · v0.1.0</div>
@@ -429,6 +443,14 @@ export function App({
             >
               {item.icon}
               <span className="ambra-nav-label">{item.label}</span>
+              {item.id === "memory" && pendingCandidateCount > 0 && (
+                <span
+                  className="ambra-nav-badge"
+                  data-testid="memory-pending-badge"
+                >
+                  {pendingCandidateCount}
+                </span>
+              )}
             </button>
           ))}
         </nav>
