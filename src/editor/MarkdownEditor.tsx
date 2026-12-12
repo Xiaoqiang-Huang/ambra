@@ -1,4 +1,4 @@
-import { Annotation, Compartment, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import React, { useEffect, useMemo, useRef } from "react";
 import {
@@ -11,7 +11,15 @@ import {
   createModeExtensions,
 } from "./createEditorExtensions";
 import "./editor.css";
+import { findFrontmatterSpan } from "./frontmatterFoldExtension";
 import type { SaveAttachmentFn } from "./imagePasteHandler";
+
+function defaultBodyCursorAnchor(rawContent: string): number {
+  const doc = Text.of(rawContent.split(/\r?\n/));
+  const fm = findFrontmatterSpan(doc);
+  if (!fm) return 0;
+  return Math.min(fm.to + 1, doc.length);
+}
 
 const ExternalSyncAnnotation = Annotation.define<boolean>();
 
@@ -356,6 +364,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
     const state = EditorState.create({
       doc: content,
+      selection: { anchor: defaultBodyCursorAnchor(content) },
       extensions: [
         ...baseExtensions,
         EditorView.updateListener.of((update) => {
@@ -393,9 +402,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode === "reading"]);
 
+  const prevDocPathRef = useRef(docPath);
+
   // Sync external document content changes (e.g. tab switch or rename propagation)
   useEffect(() => {
     const view = viewRef.current;
+    const isDocSwitch = prevDocPathRef.current !== docPath;
+    prevDocPathRef.current = docPath;
     if (!view || viewMode === "reading") return;
 
     const currentDoc = view.state.doc.toString();
@@ -403,6 +416,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       clearAutoSaveTimer();
       view.dispatch({
         changes: { from: 0, to: currentDoc.length, insert: content },
+        ...(isDocSwitch
+          ? { selection: { anchor: defaultBodyCursorAnchor(content) } }
+          : {}),
         annotations: ExternalSyncAnnotation.of(true),
       });
     }
