@@ -817,4 +817,36 @@ test.describe("Ambra Desktop UI E2E", () => {
       "http://127.0.0.1:27183",
     );
   });
+
+  test("5. Anime Sakura Theme, Spacious Editor Format Ribbon & Interactive Desktop Pet", async ({
+    page,
+  }) => {
+    await installTauriMock(page, { onboardingCompleted: true });
+    await page.goto("/");
+
+    const workbench = page.getByTestId("ambra-workbench");
+    await expect(workbench).toHaveAttribute("data-theme", "light");
+
+    // Activate Anime Theme (次元樱珀)
+    await page.getByRole("button", { name: "切换动漫主题" }).click();
+    await expect(workbench).toHaveAttribute("data-theme", "anime");
+
+    // Verify Anime Desktop Pet (琥珀酱) is visible & interactive
+    const pet = page.getByTestId("desktop-pet-widget");
+    await expect(pet).toBeVisible();
+    await page.getByRole("button", { name: "摸摸琥珀酱的头" }).click();
+    await expect(page.getByTestId("ambra-anime-avatar")).toHaveAttribute(
+      "data-emotion",
+      "happy",
+    );
+
+    // Minimize pet back to chibi badge, then open a note and verify spacious wide measure & format ribbon
+    await page.getByRole("button", { name: "最小化桌宠" }).click();
+    await expect(page.getByTestId("desktop-pet-minimized")).toBeVisible();
+
+    await page.locator('button[title="Notes/TargetNote.md"]').click();
+    const editor = page.getByTestId("ambra-markdown-editor");
+    await expect(editor).toHaveAttribute("data-measure", "wide");
+    await expect(page.getByTestId("markdown-format-ribbon")).toBeVisible();
+  });
 });

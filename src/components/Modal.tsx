@@ -1,4 +1,5 @@
 import React, { useEffect, useId } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import "./components.css";
 
@@ -41,7 +42,7 @@ export const Modal: React.FC<ModalProps> = ({
     return null;
   }
 
-  return (
+  const dialogNode = (
     <div
       className="ambra-modal-backdrop"
       data-testid="ambra-modal-backdrop"
@@ -79,4 +80,12 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    const portalRoot =
+      document.querySelector(".ambra-workbench") ?? document.body;
+    return createPortal(dialogNode, portalRoot);
+  }
+
+  return dialogNode;
 };

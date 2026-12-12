@@ -14,8 +14,8 @@ export type SettingsSectionFilter =
   | "privacy-bridge";
 
 export interface SettingsWorkbenchProps {
-  theme?: "light" | "dark";
-  onThemeChange?: (theme: "light" | "dark") => void;
+  theme?: "light" | "dark" | "anime";
+  onThemeChange?: (theme: "light" | "dark" | "anime") => void;
   initialSection?: SettingsSectionFilter;
 }
 
