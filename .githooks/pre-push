@@ -1,0 +1,22 @@
+#!/usr/bin/env sh
+# Pre-push gate: enforce branch naming convention & protect main branch
+BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ -z "$BRANCH" ]; then
+  exit 0
+fi
+
+# Block direct push to main unless explicitly bootstrapping repo with AMBRA_ALLOW_MAIN_PUSH=1
+if [ "$BRANCH" = "main" ] && [ "${AMBRA_ALLOW_MAIN_PUSH:-0}" != "1" ]; then
+  echo "[pre-push] REJECTED: Direct push to 'main' is forbidden by GitHub Flow."
+  echo "  Please push a feature/docs/fix branch and open a Pull Request."
+  exit 1
+fi
+
+# Enforce branch naming convention
+if ! echo "$BRANCH" | grep -Eq '^(main|develop|(feature|bugfix|hotfix|release|chore|docs|refactor|test)/[a-z0-9][a-z0-9._/-]*)$'; then
+  echo "[pre-push] REJECTED: Branch name '$BRANCH' violates naming rules."
+  echo "  Expected: <type>/<name> (e.g. feature/12-screen-sense, docs/architecture)"
+  exit 1
+fi
+
+exit 0

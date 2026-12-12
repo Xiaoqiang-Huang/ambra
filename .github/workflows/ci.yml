@@ -1,0 +1,93 @@
+name: CI Quality Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  git-governance:
+    name: Branch & Commit Governance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR branch naming
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if ! echo "$HEAD_REF" | grep -Eq '^(feature|bugfix|hotfix|release|chore|docs|refactor|test)/[a-z0-9][a-z0-9._/-]*$'; then
+            echo "Invalid branch name: $HEAD_REF"
+            echo "Expected: <type>/<name> (e.g. feature/12-vector-memory)"
+            exit 1
+          fi
+
+      - name: Validate Conventional Commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          RANGE="${BASE_SHA}..${HEAD_SHA}"
+          if [ -z "$BASE_SHA" ]; then
+            RANGE="HEAD~1..HEAD"
+          fi
+          git log --format=%s "$RANGE" | while IFS= read -r msg; do
+            if [ -z "$msg" ]; then continue; fi
+            if echo "$msg" | grep -Eq '^Merge '; then continue; fi
+            if ! echo "$msg" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|chore|build|ci|revert)(\([a-z0-9._-]+\))?!?: .{3,100}$'; then
+              echo "Invalid commit message: $msg"
+              exit 1
+            fi
+          done
+
+      - name: Check secret leakage patterns
+        run: |
+          if git grep -nE '(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)' -- ':!docs/*' ':!.github/*' ':!.githooks/*'; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+
+  frontend-check:
+    name: Frontend Typecheck & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run frontend checks when app scaffold exists
+        run: |
+          if [ -f package.json ] && grep -q '"vite"' package.json; then
+            npm ci
+            npm run check
+            npm run test:coverage
+          else
+            echo "Frontend scaffold not initialized yet; skipping."
+          fi
+
+  rust-check:
+    name: Rust Fmt, Clippy & Tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Run Rust workspace checks when Cargo.toml exists
+        shell: pwsh
+        run: |
+          if (Test-Path "src-tauri/Cargo.toml") {
+            cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+            cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+            cargo test --manifest-path src-tauri/Cargo.toml --workspace
+          } else {
+            Write-Output "Rust workspace not initialized yet; skipping."
+          }

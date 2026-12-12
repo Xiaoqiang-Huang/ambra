@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+# Pre-commit quality gate: secret scan + formatting/linting + diff size warning
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -z "$STAGED_FILES" ]; then
+  exit 0
+fi
+
+# 1. Secret leakage check on staged diff
+if git diff --cached -- ':!docs/*' ':!.github/*' ':!.githooks/*' | grep -Eq '^\+.*(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)'; then
+  echo "[pre-commit] REJECTED: Potential hardcoded secret found in staged diff."
+  exit 1
+fi
+
+# 2. Check non-doc code diff size (> 300 lines warning for engineering discipline)
+CODE_CHANGES=$(git diff --cached --numstat -- ':!docs/*' ':!*.md' ':!package-lock.json' ':!Cargo.lock' | awk '{sum += $1 + $2} END {print sum+0}')
+if [ "$CODE_CHANGES" -gt 300 ]; then
+  echo "[pre-commit] WARNING: Staged code diff is ${CODE_CHANGES} lines (> 300 lines guideline)."
+  echo "  Consider splitting into smaller single-purpose commits."
+fi
+
+# 3. Run Rust formatting check if Rust files are staged and Cargo.toml exists
+if echo "$STAGED_FILES" | grep -Eq '\.rs$' && [ -f "src-tauri/Cargo.toml" ]; then
+  if command -v cargo >/dev/null 2>&1; then
+    cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check || {
+      echo "[pre-commit] REJECTED: Rust formatting check failed. Run cargo fmt."
+      exit 1
+    }
+  fi
+fi
+
+# 4. Run frontend typecheck if TS/TSX files are staged and node_modules exists
+if echo "$STAGED_FILES" | grep -Eq '\.(ts|tsx)$' && [ -d "node_modules" ]; then
+  npm run check || {
+    echo "[pre-commit] REJECTED: TypeScript typecheck failed."
+    exit 1
+  }
+fi
+
+exit 0

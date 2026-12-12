@@ -1,0 +1,14 @@
+{
+  "name": "ambra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ambra (琥珀) — Local-first Obsidian-style desktop workspace with embedded vector memory, lifelike companion, and opt-in screen sense.",
+  "license": "MIT",
+  "scripts": {
+    "prepare:hooks": "git config core.hooksPath .githooks"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.8.0",
+    "@commitlint/config-conventional": "^19.8.0"
+  }
+}
