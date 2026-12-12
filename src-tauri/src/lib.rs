@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod bridge;
 pub mod commands;
 pub mod scheduler;
@@ -53,11 +54,22 @@ pub fn run() {
         .setup(|app| {
             let paths = resolve_runtime_paths(app);
             let app_state = AppState::load_or_init(paths)?;
+            app_state.set_app_handle(app.handle());
 
-            let (configured_vault, global_shortcut) = tauri::async_runtime::block_on(async {
-                let cfg = app_state.get_config().await;
-                (cfg.vault_path, cfg.global_capture_shortcut)
-            });
+            let (configured_vault, global_shortcut, launch_on_startup) =
+                tauri::async_runtime::block_on(async {
+                    let cfg = app_state.get_config().await;
+                    (
+                        cfg.vault_path,
+                        cfg.global_capture_shortcut,
+                        cfg.launch_on_startup,
+                    )
+                });
+            if launch_on_startup {
+                if let Err(err) = autostart::sync_current_exe_autostart(true) {
+                    eprintln!("[Ambra] Windows autostart sync warning: {err}");
+                }
+            }
             if let Some(vault_path_str) = configured_vault {
                 let vault_path = PathBuf::from(&vault_path_str);
                 if vault_path.is_dir() {
