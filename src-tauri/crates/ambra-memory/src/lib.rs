@@ -14,8 +14,8 @@ pub use overview::{
     DEFAULT_SELF_OVERVIEW_PATH, LIFEOS_SELF_OVERVIEW_PATH, READ_ONLY_MIRROR_MARKER,
 };
 pub use recall::{
-    embed_pending_memories_batch, format_recalled_memory_annotation, has_historical_intent,
-    recall_hybrid_with_client, MemoryEngine,
+    embed_pending_memories_batch, embed_query_and_sync_memories, format_recalled_memory_annotation,
+    has_historical_intent, recall_hybrid_with_client, recall_hybrid_with_vector, MemoryEngine,
 };
 
 pub use ambra_db::repos::memory_repo::RecalledMemory;

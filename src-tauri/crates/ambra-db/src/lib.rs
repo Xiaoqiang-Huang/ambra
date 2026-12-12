@@ -17,6 +17,7 @@ use crate::repos::{BudgetRepo, CompanionRepo, MemoryRepo, ScreenRepo, VaultRepo}
 use crate::vec::{ensure_vector_tables, upsert_app_meta};
 
 const MIGRATION_0001: &str = include_str!("../migrations/0001_init.sql");
+const MIGRATION_0002: &str = include_str!("../migrations/0002_companion_enhancements.sql");
 
 static INIT_SQLITE_VEC: Once = Once::new();
 
@@ -88,6 +89,35 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), AmbraError> {
                     AmbraError::Database(format!("Failed to record schema_migrations v1: {e}"))
                 })?;
             upsert_app_meta(tx_conn, "schema_version", "1", &now)?;
+        }
+
+        let v2_applied: Option<i64> = tx_conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 2",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| {
+                AmbraError::Database(format!("Failed to check schema_migrations v2: {e}"))
+            })?;
+
+        if v2_applied.is_none() {
+            tx_conn.execute_batch(MIGRATION_0002).map_err(|e| {
+                AmbraError::Database(format!(
+                    "Failed to execute migration 0002_companion_enhancements.sql: {e}"
+                ))
+            })?;
+            let now = Utc::now().to_rfc3339();
+            tx_conn
+                .execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+                    params![now],
+                )
+                .map_err(|e| {
+                    AmbraError::Database(format!("Failed to record schema_migrations v2: {e}"))
+                })?;
+            upsert_app_meta(tx_conn, "schema_version", "2", &now)?;
         }
 
         Ok(())
@@ -279,11 +309,15 @@ mod tests {
         assert_eq!(state.relation_mode, RelationMode::Twin);
         assert!((state.mood_valence - 0.15).abs() < 1e-6);
         assert!((state.mood_arousal - 0.25).abs() < 1e-6);
+        assert!((state.familiarity_score - 10.0).abs() < 1e-6);
+        assert!((state.trust_score - 10.0).abs() < 1e-6);
+        assert_eq!(state.pet_affinity, 14);
+        assert_eq!(state.relationship_stage, "初识");
 
         // Migration idempotency check
         assert_eq!(
             db.get_meta("schema_version").await.unwrap().as_deref(),
-            Some("1")
+            Some("2")
         );
     }
 

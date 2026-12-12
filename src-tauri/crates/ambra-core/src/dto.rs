@@ -363,6 +363,41 @@ pub struct ExportOverviewReceipt {
     pub exported_path: String,
 }
 
+fn default_growth_score() -> f64 {
+    10.0
+}
+
+fn default_pet_affinity() -> u32 {
+    14
+}
+
+fn default_relationship_stage() -> String {
+    "初识".to_string()
+}
+
+pub fn compute_relationship_stage(familiarity: f64, trust: f64) -> &'static str {
+    let composite = familiarity * 0.55 + trust * 0.45;
+    if composite >= 75.0 {
+        "深度信赖"
+    } else if composite >= 45.0 {
+        "默契"
+    } else if composite >= 20.0 {
+        "熟稔"
+    } else {
+        "初识"
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RelationshipProfileDto {
+    pub user_nickname: String,
+    pub companion_name: String,
+    pub shared_inside_jokes: String,
+    pub anniversaries: String,
+    pub intimate_boundary_ack: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CompanionStateDto {
@@ -376,6 +411,14 @@ pub struct CompanionStateDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_proactive_at: Option<String>,
     pub today_proactive_count: u32,
+    #[serde(default = "default_growth_score")]
+    pub familiarity_score: f64,
+    #[serde(default = "default_growth_score")]
+    pub trust_score: f64,
+    #[serde(default = "default_pet_affinity")]
+    pub pet_affinity: u32,
+    #[serde(default = "default_relationship_stage")]
+    pub relationship_stage: String,
     pub updated_at: String,
 }
 
@@ -401,6 +444,8 @@ pub struct ChatSessionDto {
     pub id: String,
     pub title: String,
     pub mode: ChatSessionMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolling_summary: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
