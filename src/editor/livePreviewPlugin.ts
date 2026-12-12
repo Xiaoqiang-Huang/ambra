@@ -7,6 +7,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { findFrontmatterSpan } from "./frontmatterFoldExtension";
 
 export function selectionTouchesLine(
   state: EditorState,
@@ -65,6 +66,20 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
   const replacedKeys = new Set<string>();
   const codeRanges: Array<{ from: number; to: number }> = [];
   const tree = syntaxTree(state);
+  const fmSpan = findFrontmatterSpan(state.doc);
+
+  if (fmSpan && selectionTouchesLine(state, fmSpan.from, fmSpan.to)) {
+    for (let ln = 1; ln <= fmSpan.endLine; ln += 1) {
+      const lineObj = state.doc.line(ln);
+      addRangeOnce(
+        decorations,
+        replacedKeys,
+        lineObj.from,
+        lineObj.from,
+        Decoration.line({ attributes: { class: "cm-ambra-frontmatter-line" } }),
+      );
+    }
+  }
 
   for (const { from, to } of view.visibleRanges) {
     tree.iterate({
@@ -72,6 +87,9 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
       to,
       enter(node) {
         const name = node.name;
+        if (name !== "Document" && fmSpan && node.to <= fmSpan.to) {
+          return false;
+        }
 
         if (name === "FencedCode" || name === "InlineCode") {
           codeRanges.push({ from: node.from, to: node.to });

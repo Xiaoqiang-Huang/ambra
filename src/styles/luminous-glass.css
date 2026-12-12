@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Ambra Luminous Glass Design System (Light Nebula x Dark Obsidian)
-   Clean desktop-native CSS tokens & frosted glass surface primitives.
+   Ambra Warm Amber x Stone Editorial Design System
+   Editorial Luxury x Precision Machined Hardware (Light Parchment & Dark Resin)
    ========================================================================== */
 
 html,
@@ -11,121 +11,183 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "Geist", "Plus Jakarta Sans", "SF Pro Display", "HarmonyOS Sans SC",
+    "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI",
+    system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 .ambra-workbench,
 .ambra-quick-capture-shell {
-  /* Core Structural Geometry & Motion Tokens */
-  --lg-radius-outer: 16px;
-  --lg-radius-inner: 12px;
+  /* Typography & Motion Choreography Tokens */
+  --lg-font-sans: "Geist", "Plus Jakarta Sans", "SF Pro Display",
+    "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --lg-font-serif: "Newsreader", "PP Editorial New", "Source Han Serif SC",
+    "Songti SC", "Noto Serif CJK SC", Georgia, serif;
+  --lg-font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono",
+    "SFMono-Regular", Consolas, ui-monospace, monospace;
+  --lg-radius-outer: 18px;
+  --lg-radius-inner: 13px;
   --lg-capsule-radius: 9999px;
-  --lg-wing-blur: blur(18px) saturate(155%);
-  --lg-motion-curve: cubic-bezier(0.2, 0, 0, 1);
+  --lg-wing-blur: blur(20px) saturate(140%);
+  --lg-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-spring-curve: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Light Nebula (Default) */
-  --lg-canvas: #F3F6FB;
-  --lg-paper: #FFFFFF;
-  --lg-wing-bg: rgba(248, 250, 255, 0.78);
-  --lg-nebula-a: rgba(214, 232, 255, 0.85);
-  --lg-nebula-b: rgba(238, 226, 255, 0.72);
-  --lg-nebula-c: rgba(255, 234, 222, 0.62);
-  --lg-ink: #111827;
-  --lg-muted: #5F6B7D;
-  --lg-hairline: rgba(15, 23, 42, 0.065);
-  --lg-accent: #1A73E8;
-  --lg-accent-soft: rgba(211, 227, 253, 0.65);
-  --lg-accent-ink: #0B3B8C;
-  --lg-fab-bg: #D3E3FD;
-  --lg-fab-ink: #082E6D;
-  --lg-surface-subtle: rgba(15, 23, 42, 0.032);
-  --lg-surface-hover: rgba(15, 23, 42, 0.055);
-  --lg-nudge-bg: #F6F9FE;
-  --lg-chip-bg: rgba(26, 115, 232, 0.085);
-  --lg-chip-ink: #175CD3;
-  --lg-chip-purple-bg: rgba(124, 58, 237, 0.09);
-  --lg-chip-purple-ink: #6D28D9;
+  /* Light Parchment & Baltic Amber (Default — Unified Warm Stone Palette) */
+  --lg-canvas: #F3EFE7;
+  --lg-stage-tray: rgba(255, 253, 249, 0.56);
+  --lg-paper: #FCFBF8;
+  --lg-paper-elevated: #FFFFFF;
+  --lg-card-bg: rgba(255, 255, 255, 0.82);
+  --lg-wing-bg: rgba(248, 245, 239, 0.82);
+  --lg-bezel-highlight: rgba(255, 255, 255, 0.88);
+  --lg-nebula-a: rgba(219, 152, 68, 0.13);
+  --lg-nebula-b: rgba(196, 146, 94, 0.08);
+  --lg-nebula-c: rgba(255, 250, 240, 0.75);
+  --lg-ink: #181614;
+  --lg-muted: #6E675F;
+  --lg-subtle-ink: #9A9187;
+  --lg-hairline: rgba(28, 24, 19, 0.075);
+  --lg-hairline-strong: rgba(28, 24, 19, 0.12);
+  --lg-accent: #B86A1E;
+  --lg-accent-bright: #C87728;
+  --lg-accent-soft: rgba(184, 106, 30, 0.11);
+  --lg-accent-border: rgba(184, 106, 30, 0.26);
+  --lg-accent-ink: #78400C;
+  --lg-fab-bg: rgba(184, 106, 30, 0.14);
+  --lg-fab-ink: #693608;
+  --lg-surface-subtle: rgba(28, 24, 19, 0.036);
+  --lg-surface-hover: rgba(28, 24, 19, 0.062);
+  --lg-nudge-bg: #F8F4EC;
+  --lg-chip-bg: rgba(184, 106, 30, 0.095);
+  --lg-chip-ink: #844810;
+  --lg-chip-purple-bg: rgba(120, 98, 76, 0.1);
+  --lg-chip-purple-ink: #574534;
+  --lg-user-bubble-bg: #231F1B;
+  --lg-user-bubble-ink: #FAF7F2;
   --lg-shadow-paper:
-    0 1px 2px rgba(15, 23, 42, 0.025),
-    0 14px 40px rgba(15, 23, 42, 0.045),
-    0 0 0 1px rgba(15, 23, 42, 0.04);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(32, 24, 14, 0.03),
+    0 16px 42px -10px rgba(38, 28, 16, 0.06),
+    0 0 0 1px rgba(28, 24, 19, 0.055);
   --lg-shadow-capsule:
-    0 12px 32px rgba(15, 23, 42, 0.08),
-    0 2px 10px rgba(99, 102, 241, 0.08),
-    0 0 0 1px rgba(99, 102, 241, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 18px 44px -10px rgba(32, 24, 14, 0.12),
+    0 2px 10px rgba(146, 78, 15, 0.07),
+    0 0 0 1px rgba(28, 24, 19, 0.08);
 
   color-scheme: light;
   color: var(--lg-ink);
+  font-family: var(--lg-font-sans);
   font-size: 14px;
   line-height: 1.65;
   background-color: var(--lg-canvas);
   background-image:
-    radial-gradient(62% 54% at 86% 6%, var(--lg-nebula-a) 0%, transparent 68%),
-    radial-gradient(46% 48% at 62% 16%, var(--lg-nebula-b) 0%, transparent 66%),
-    radial-gradient(42% 44% at 90% 64%, var(--lg-nebula-c) 0%, transparent 70%);
+    radial-gradient(58% 50% at 88% 4%, var(--lg-nebula-a) 0%, transparent 70%),
+    radial-gradient(48% 44% at 14% 8%, var(--lg-nebula-c) 0%, transparent 68%),
+    radial-gradient(44% 48% at 82% 84%, var(--lg-nebula-b) 0%, transparent 72%);
   isolation: isolate;
 }
 
-/* Dark Obsidian Theme */
+/* Dark Obsidian Resin Theme */
 .ambra-workbench[data-theme="dark"],
 .ambra-quick-capture-shell[data-theme="dark"] {
   color-scheme: dark;
-  --lg-canvas: #0B0D12;
-  --lg-paper: #12151E;
-  --lg-wing-bg: rgba(14, 17, 25, 0.84);
-  --lg-nebula-a: rgba(56, 189, 248, 0.12);
-  --lg-nebula-b: rgba(139, 92, 246, 0.14);
-  --lg-nebula-c: rgba(45, 212, 191, 0.08);
-  --lg-ink: #EEF2F6;
-  --lg-muted: #94A3B8;
-  --lg-hairline: rgba(255, 255, 255, 0.075);
-  --lg-accent: #60A5FA;
-  --lg-accent-soft: rgba(56, 189, 248, 0.16);
-  --lg-accent-ink: #BAE6FD;
-  --lg-fab-bg: rgba(56, 189, 248, 0.18);
-  --lg-fab-ink: #E0F2FE;
-  --lg-surface-subtle: rgba(255, 255, 255, 0.04);
-  --lg-surface-hover: rgba(255, 255, 255, 0.075);
-  --lg-nudge-bg: rgba(56, 189, 248, 0.065);
-  --lg-chip-bg: rgba(56, 189, 248, 0.14);
-  --lg-chip-ink: #7DD3FC;
-  --lg-chip-purple-bg: rgba(167, 139, 250, 0.16);
-  --lg-chip-purple-ink: #DDD6FE;
+  --lg-canvas: #0E0D0C;
+  --lg-stage-tray: rgba(255, 255, 255, 0.022);
+  --lg-paper: #161412;
+  --lg-paper-elevated: #1D1A17;
+  --lg-card-bg: rgba(26, 24, 21, 0.88);
+  --lg-wing-bg: rgba(18, 16, 14, 0.86);
+  --lg-bezel-highlight: rgba(255, 248, 236, 0.07);
+  --lg-nebula-a: rgba(223, 150, 66, 0.11);
+  --lg-nebula-b: rgba(180, 108, 42, 0.08);
+  --lg-nebula-c: rgba(255, 224, 180, 0.04);
+  --lg-ink: #F2EDE4;
+  --lg-muted: #9E958B;
+  --lg-subtle-ink: #726A61;
+  --lg-hairline: rgba(255, 246, 232, 0.075);
+  --lg-hairline-strong: rgba(255, 246, 232, 0.13);
+  --lg-accent: #DF9642;
+  --lg-accent-bright: #EAA657;
+  --lg-accent-soft: rgba(223, 150, 66, 0.15);
+  --lg-accent-border: rgba(223, 150, 66, 0.32);
+  --lg-accent-ink: #F7CFA0;
+  --lg-fab-bg: rgba(223, 150, 66, 0.18);
+  --lg-fab-ink: #FDE5C6;
+  --lg-surface-subtle: rgba(255, 248, 238, 0.038);
+  --lg-surface-hover: rgba(255, 248, 238, 0.072);
+  --lg-nudge-bg: rgba(223, 150, 66, 0.065);
+  --lg-chip-bg: rgba(223, 150, 66, 0.13);
+  --lg-chip-ink: #F3C389;
+  --lg-chip-purple-bg: rgba(214, 195, 172, 0.1);
+  --lg-chip-purple-ink: #DFD2C2;
+  --lg-user-bubble-bg: #2C231A;
+  --lg-user-bubble-ink: #FAF3E8;
   --lg-shadow-paper:
-    0 0 0 1px rgba(255, 255, 255, 0.065),
-    0 24px 64px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 0 0 1px rgba(255, 246, 232, 0.07),
+    0 24px 60px -12px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 248, 236, 0.06);
   --lg-shadow-capsule:
-    0 16px 40px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(147, 197, 253, 0.18);
+    0 20px 48px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(223, 150, 66, 0.22),
+    inset 0 1px 0 rgba(255, 248, 236, 0.08);
 }
 
-/* Baseline resets scoped to Ambra containers */
-.ambra-workbench *,
-.ambra-workbench *::before,
-.ambra-workbench *::after,
-.ambra-quick-capture-shell *,
-.ambra-quick-capture-shell *::before,
-.ambra-quick-capture-shell *::after {
+/* Fixed GPU-Safe Micro-Grain Film Overlay (breaks flat digital sterility) */
+.ambra-workbench::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0.022;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Precision Hardware Iconography & Tabular Numerics */
+.ambra-workbench svg.lucide,
+.ambra-quick-capture-shell svg.lucide {
+  stroke-width: 1.65px;
+}
+
+/* Custom Refined Thin Scrollbars */
+.ambra-workbench ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ambra-workbench ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ambra-workbench ::-webkit-scrollbar-thumb {
+  background: rgba(120, 108, 96, 0.2);
+  border-radius: 9999px;
+}
+
+.ambra-workbench ::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 108, 96, 0.36);
+}
+
+/* Zero-specificity (:where) baseline resets so component classes (.ambra-btn, etc.) always win */
+:where(.ambra-workbench, .ambra-quick-capture-shell) *,
+:where(.ambra-workbench, .ambra-quick-capture-shell) *::before,
+:where(.ambra-workbench, .ambra-quick-capture-shell) *::after {
   box-sizing: border-box;
 }
 
-.ambra-workbench button,
-.ambra-workbench input,
-.ambra-workbench textarea,
-.ambra-workbench select,
-.ambra-quick-capture-shell button,
-.ambra-quick-capture-shell input,
-.ambra-quick-capture-shell textarea {
+:where(.ambra-workbench, .ambra-quick-capture-shell)
+  :where(button, input, textarea, select) {
   font-family: inherit;
   color: inherit;
   letter-spacing: normal;
 }
 
-.ambra-workbench button,
-.ambra-quick-capture-shell button {
+:where(.ambra-workbench, .ambra-quick-capture-shell) :where(button) {
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -145,13 +207,15 @@ body,
 }
 
 /* ==========================================================================
-   3-Pane Workspace Grid
+   3-Pane Floating Island Double-Bezel Workspace Grid
    ========================================================================== */
 .ambra-workbench {
   position: relative;
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr) 320px;
+  grid-template-columns: 224px minmax(0, 1fr) 332px;
   grid-template-rows: minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -160,35 +224,37 @@ body,
 }
 
 .ambra-workbench[data-left-collapsed="true"] {
-  grid-template-columns: 58px minmax(0, 1fr) 320px;
+  grid-template-columns: 60px minmax(0, 1fr) 332px;
 }
 
 .ambra-workbench[data-cabin-mode="collapsed"],
 .ambra-workbench[data-cabin-mode="ribbon"] {
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
 }
 
 .ambra-workbench[data-left-collapsed="true"][data-cabin-mode="collapsed"],
 .ambra-workbench[data-left-collapsed="true"][data-cabin-mode="ribbon"] {
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 60px minmax(0, 1fr);
 }
 
 /* ==========================================================================
-   Left Wing (216px expanded / 58px collapsed)
+   Left Wing (224px expanded / 60px collapsed — Floating Glass Dock)
    ========================================================================== */
 .ambra-left-wing {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 12px 14px;
+  gap: 12px;
+  padding: 14px 11px 12px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  border-right: 1px solid var(--lg-hairline);
-  transition: transform 240ms var(--lg-motion-curve), opacity 240ms var(--lg-motion-curve);
+  border-radius: 20px;
+  border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
+  transition: transform 260ms var(--lg-motion-curve), opacity 260ms var(--lg-motion-curve);
   z-index: 4;
   isolation: isolate;
 }
@@ -198,6 +264,7 @@ body,
   position: absolute;
   inset: 0;
   z-index: -1;
+  border-radius: inherit;
   pointer-events: none;
   background: var(--lg-wing-bg);
   backdrop-filter: var(--lg-wing-blur);
@@ -205,7 +272,7 @@ body,
 }
 
 .ambra-left-wing[data-collapsed="true"] {
-  padding: 16px 6px 14px;
+  padding: 14px 6px 12px;
   align-items: center;
 }
 
@@ -227,35 +294,58 @@ body,
 .ambra-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .ambra-brand-mark {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--lg-accent-soft);
-  color: var(--lg-accent);
-  font-size: 13px;
-  font-weight: 700;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #e7a354 0%, #b86a1e 62%, #7d420c 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    0 3px 10px rgba(154, 84, 18, 0.25);
   flex-shrink: 0;
 }
 
-.ambra-brand-name {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--lg-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ambra-brand-gem {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  transform: rotate(45deg);
+  background: radial-gradient(circle at 30% 30%, #fffdf9 0%, #fbd6a2 65%, rgba(255, 255, 255, 0.35) 100%);
+  box-shadow: 0 0 8px rgba(255, 240, 214, 0.65);
 }
 
-.ambra-left-wing[data-collapsed="true"] .ambra-brand-name {
+.ambra-brand-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ambra-brand-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--lg-ink);
+  white-space: nowrap;
+}
+
+.ambra-brand-sub {
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: 0.06em;
+  color: var(--lg-muted);
+  white-space: nowrap;
+}
+
+.ambra-left-wing[data-collapsed="true"] .ambra-brand-text {
   display: none;
 }
 
@@ -303,14 +393,20 @@ body,
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 36px;
-  padding: 7px 12px;
-  border-radius: var(--lg-capsule-radius);
+  min-height: 35px;
+  padding: 6px 11px;
+  border-radius: 11px;
   color: var(--lg-muted);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 520;
   text-align: left;
-  transition: background-color 180ms var(--lg-motion-curve), color 180ms var(--lg-motion-curve);
+  border: 1px solid transparent;
+  transition:
+    background-color 180ms var(--lg-motion-curve),
+    border-color 180ms var(--lg-motion-curve),
+    box-shadow 180ms var(--lg-motion-curve),
+    color 180ms var(--lg-motion-curve),
+    transform 120ms var(--lg-motion-curve);
 }
 
 .ambra-nav-item:hover {
@@ -318,10 +414,22 @@ body,
   background: var(--lg-surface-subtle);
 }
 
+.ambra-nav-item:active {
+  transform: scale(0.985);
+}
+
 .ambra-nav-item.is-active {
-  color: var(--lg-accent-ink);
-  font-weight: 600;
-  background: var(--lg-accent-soft);
+  color: var(--lg-ink);
+  font-weight: 630;
+  background: var(--lg-paper-elevated);
+  border-color: var(--lg-hairline);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 2px 8px rgba(32, 24, 14, 0.045);
+}
+
+.ambra-nav-item.is-active svg.lucide {
+  color: var(--lg-accent);
 }
 
 .ambra-left-wing[data-collapsed="true"] .ambra-nav {
@@ -346,6 +454,7 @@ body,
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--lg-hairline);
 }
@@ -419,7 +528,7 @@ body,
 }
 
 /* ==========================================================================
-   Center Stage (Gallery Paper & Topbar)
+   Center Stage (Double-Bezel Machined Tray & Gallery Paper)
    ========================================================================== */
 .ambra-center-stage {
   position: relative;
@@ -428,9 +537,13 @@ body,
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: 12px 24px 16px;
+  padding: 12px 18px 14px;
   gap: 10px;
   overflow: hidden;
+  border-radius: 22px;
+  background: var(--lg-stage-tray);
+  border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
 }
 
 .ambra-topbar {
@@ -439,7 +552,7 @@ body,
   justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
-  padding: 2px;
+  padding: 2px 6px;
 }
 
 .ambra-topbar-left,
@@ -450,8 +563,10 @@ body,
 }
 
 .ambra-topbar-breadcrumb {
-  font-size: 12.5px;
-  font-weight: 550;
+  font-family: var(--lg-font-mono);
+  font-size: 11.5px;
+  font-weight: 520;
+  letter-spacing: 0.04em;
   color: var(--lg-muted);
 }
 
@@ -460,16 +575,19 @@ body,
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: var(--lg-capsule-radius);
-  background: var(--lg-surface-subtle);
+  border-radius: 9px;
+  background: var(--lg-paper);
   border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
   color: var(--lg-muted);
-  font-size: 11.5px;
+  font-family: var(--lg-font-mono);
+  font-size: 11px;
   font-weight: 550;
+  transition: border-color 160ms var(--lg-motion-curve), color 160ms var(--lg-motion-curve);
 }
 
 .ambra-topbar-shortcut:hover {
-  background: var(--lg-surface-hover);
+  border-color: var(--lg-accent-border);
   color: var(--lg-ink);
 }
 
@@ -478,56 +596,82 @@ body,
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 4px 24px;
+  padding: 2px 4px 20px;
   scrollbar-width: thin;
+}
+
+.ambra-stage-view {
+  height: 100%;
+  min-height: 0;
+  animation: ambra-stage-reveal 240ms var(--lg-motion-curve);
+}
+
+@keyframes ambra-stage-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .ambra-gallery-paper {
   width: 100%;
-  max-width: 960px;
+  max-width: 980px;
   margin: 0 auto;
-  padding: 32px 48px 40px;
+  padding: 34px 44px 42px;
   background: var(--lg-paper);
   border-radius: var(--lg-radius-outer);
   box-shadow: var(--lg-shadow-paper);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
 .ambra-paper-title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 24px;
+  font-weight: 720;
+  letter-spacing: -0.026em;
+  line-height: 1.25;
   color: var(--lg-ink);
+  text-wrap: balance;
 }
 
 .ambra-muted-copy {
   margin: 0;
   font-size: 13.5px;
+  line-height: 1.6;
+  max-width: 65ch;
   color: var(--lg-muted);
 }
 
 .ambra-chip {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 6px;
-  padding: 4px 11px;
+  padding: 3px 10px;
   border-radius: var(--lg-capsule-radius);
   background: var(--lg-chip-bg);
+  border: 1px solid var(--lg-accent-border);
   color: var(--lg-chip-ink);
-  font-size: 12px;
-  font-weight: 550;
+  font-family: var(--lg-font-mono);
+  font-size: 10.5px;
+  font-weight: 560;
+  letter-spacing: 0.05em;
 }
 
 .ambra-chip.is-purple {
-  background: var(--lg-chip-purple-bg);
-  color: var(--lg-chip-purple-ink);
+  background: var(--lg-surface-subtle);
+  border-color: var(--lg-hairline-strong);
+  color: var(--lg-muted);
 }
 
 /* ==========================================================================
-   Right Companion Cabin (320px expanded / ribbon / collapsed)
+   Right Companion Cabin (332px Floating Studio Panel)
    ========================================================================== */
 .ambra-right-cabin {
   position: relative;
@@ -535,10 +679,12 @@ body,
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 14px 16px;
-  gap: 12px;
-  border-left: 1px solid var(--lg-hairline);
-  transition: transform 240ms var(--lg-motion-curve), opacity 240ms var(--lg-motion-curve);
+  padding: 14px 15px;
+  gap: 11px;
+  border-radius: 20px;
+  border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
+  transition: transform 260ms var(--lg-motion-curve), opacity 260ms var(--lg-motion-curve);
   z-index: 4;
   isolation: isolate;
 }
@@ -561,13 +707,13 @@ body,
 
 .ambra-right-cabin[data-cabin-mode="ribbon"] {
   position: absolute;
-  top: 54px;
-  right: 20px;
+  top: 56px;
+  right: 22px;
   left: auto;
   width: auto;
-  max-width: min(440px, calc(100% - 40px));
+  max-width: min(440px, calc(100% - 44px));
   height: auto;
-  padding: 6px 12px;
+  padding: 6px 13px;
   border-radius: var(--lg-capsule-radius);
   border: 0;
   box-shadow: var(--lg-shadow-capsule);
@@ -577,14 +723,15 @@ body,
 .ambra-cabin-ribbon {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
 .ambra-cabin-header {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--lg-hairline);
   flex-shrink: 0;
 }
 
@@ -592,12 +739,48 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   width: 100%;
 }
 
-.ambra-cabin-title {
+.ambra-cabin-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ambra-cabin-identity-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ambra-cabin-identity-title {
   font-size: 13.5px;
-  font-weight: 650;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: var(--lg-ink);
+}
+
+.ambra-cabin-identity-sub {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--lg-muted);
+}
+
+.ambra-cabin-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ambra-cabin-title {
+  font-size: 13px;
+  font-weight: 620;
   color: var(--lg-ink);
 }
 
@@ -607,7 +790,7 @@ body,
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   scrollbar-width: thin;
 }
 
@@ -620,7 +803,7 @@ body,
 }
 
 /* ==========================================================================
-   Living Companion Orb (Frosted Liquid-Pearl Sphere)
+   Living Baltic Amber Orb (Translucent Warm Resin Sphere)
    ========================================================================== */
 .ambra-orb {
   position: relative;
@@ -632,8 +815,8 @@ body,
 }
 
 .ambra-orb.is-size-sm { width: 22px; height: 22px; }
-.ambra-orb.is-size-md { width: 34px; height: 34px; }
-.ambra-orb.is-size-lg { width: 42px; height: 42px; }
+.ambra-orb.is-size-md { width: 30px; height: 30px; }
+.ambra-orb.is-size-lg { width: 40px; height: 40px; }
 
 .ambra-orb-core {
   position: relative;
@@ -641,32 +824,32 @@ body,
   height: 100%;
   border-radius: 50%;
   background: radial-gradient(
-    circle at 28% 24%,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(224, 242, 254, 0.92) 24%,
-    rgba(221, 214, 254, 0.78) 54%,
-    rgba(252, 231, 243, 0.65) 78%,
-    rgba(147, 197, 253, 0.85) 100%
+    circle at 30% 26%,
+    #fffdf8 0%,
+    #fde6be 24%,
+    #e9a54d 56%,
+    #b86a1e 84%,
+    #86450a 100%
   );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.8),
-    inset -3px -5px 10px rgba(99, 102, 241, 0.22),
-    0 6px 18px rgba(99, 102, 241, 0.18);
-  animation: ambra-orb-breathe 4.4s var(--lg-motion-curve) infinite;
+    inset 0 0 0 1px rgba(255, 252, 244, 0.78),
+    inset -3px -5px 10px rgba(120, 58, 8, 0.34),
+    0 5px 14px rgba(184, 106, 30, 0.28);
+  animation: ambra-orb-breathe 4.8s var(--lg-motion-curve) infinite;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-orb-core {
   background: radial-gradient(
-    circle at 28% 24%,
-    rgba(224, 242, 254, 0.95) 0%,
-    rgba(129, 140, 248, 0.9) 36%,
-    rgba(56, 189, 248, 0.78) 70%,
-    rgba(30, 27, 75, 0.95) 100%
+    circle at 30% 26%,
+    #fff7e8 0%,
+    #f6c379 32%,
+    #d8842a 68%,
+    #522905 100%
   );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
-    inset -4px -6px 12px rgba(15, 23, 42, 0.55),
-    0 0 22px rgba(99, 102, 241, 0.42);
+    inset 0 0 0 1px rgba(255, 240, 212, 0.42),
+    inset -4px -6px 12px rgba(18, 10, 4, 0.65),
+    0 0 20px rgba(223, 150, 66, 0.38);
 }
 
 .ambra-orb-specular {
@@ -804,12 +987,12 @@ body,
 
 .ambra-quick-capture-tag.is-selected {
   background: var(--lg-chip-bg);
-  border-color: rgba(26, 115, 232, 0.28);
+  border-color: var(--lg-accent-border);
   color: var(--lg-chip-ink);
 }
 
 .ambra-quick-capture-shell[data-theme="dark"] .ambra-quick-capture-tag.is-selected {
-  border-color: rgba(96, 165, 250, 0.35);
+  border-color: var(--lg-accent-border);
 }
 
 .ambra-quick-capture-tag.is-custom {
@@ -929,7 +1112,7 @@ body,
 .ambra-quick-capture-autohide.is-active {
   background: var(--lg-accent-soft);
   color: var(--lg-accent-ink);
-  border-color: rgba(26, 115, 232, 0.28);
+  border-color: var(--lg-accent-border);
 }
 
 .ambra-primary-btn {
@@ -937,21 +1120,39 @@ body,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 16px;
+  padding: 6px 15px;
   border-radius: var(--lg-capsule-radius);
-  background: var(--lg-accent);
-  color: #FFFFFF;
+  background: linear-gradient(180deg, var(--lg-accent-bright) 0%, var(--lg-accent) 100%);
+  border: 1px solid rgba(120, 64, 12, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(146, 78, 15, 0.18);
+  color: #fffcf7;
   font-size: 12.5px;
   font-weight: 600;
+  transition:
+    filter 180ms var(--lg-motion-curve),
+    transform 140ms var(--lg-motion-curve),
+    opacity 180ms var(--lg-motion-curve);
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-primary-btn,
 .ambra-quick-capture-shell[data-theme="dark"] .ambra-primary-btn {
-  color: #081224;
+  color: #18120b;
+  border-color: rgba(255, 219, 173, 0.25);
+}
+
+.ambra-primary-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-0.5px);
+}
+
+.ambra-primary-btn:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .ambra-primary-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -1031,10 +1232,24 @@ body,
 .ambra-checkbox-row {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 12.5px;
-  color: var(--lg-muted);
+  color: var(--lg-ink);
   cursor: pointer;
+}
+
+.ambra-checkbox-row input[type="checkbox"] {
+  accent-color: var(--lg-accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.ambra-desktop-behavior-grid {
+  padding-top: 14px;
+  margin-top: 4px;
+  border-top: 1px solid var(--lg-hairline);
+  align-items: center;
 }
 
 .ambra-inline-error {
@@ -1359,11 +1574,14 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   padding: 6px 10px;
-  border-radius: var(--lg-radius-inner);
-  background: var(--lg-wing-bg);
+  border-radius: 14px;
+  background: var(--lg-paper);
   border: 1px solid var(--lg-hairline);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 1px 4px rgba(32, 24, 14, 0.025);
   flex-wrap: wrap;
 }
 
@@ -1440,7 +1658,8 @@ body,
 
 .ambra-segmented {
   display: inline-flex;
-  padding: 2px;
+  gap: 2px;
+  padding: 3px;
   border-radius: var(--lg-capsule-radius);
   background: var(--lg-surface-subtle);
   border: 1px solid var(--lg-hairline);
@@ -1449,17 +1668,29 @@ body,
 .ambra-segmented-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 6px;
+  padding: 5px 12px;
   border-radius: var(--lg-capsule-radius);
   font-size: 12px;
+  font-weight: 540;
   color: var(--lg-muted);
+  transition:
+    background-color 180ms var(--lg-motion-curve),
+    color 180ms var(--lg-motion-curve),
+    box-shadow 180ms var(--lg-motion-curve);
+}
+
+.ambra-segmented-btn:hover {
+  color: var(--lg-ink);
 }
 
 .ambra-segmented-btn.is-active {
-  background: var(--lg-paper);
+  background: var(--lg-paper-elevated);
   color: var(--lg-ink);
-  font-weight: 600;
+  font-weight: 630;
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 1px 4px rgba(28, 24, 19, 0.07);
 }
 
 .ambra-workbench-body {
@@ -1563,7 +1794,9 @@ body,
 
 .ambra-outline-line,
 .ambra-inspector-item-sub {
-  font-size: 11px;
+  font-family: var(--lg-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
   color: var(--lg-muted);
 }
 
@@ -1638,7 +1871,7 @@ body,
 }
 
 .ambra-graph-node.is-active circle {
-  fill: #6d28d9;
+  fill: var(--lg-ink);
 }
 
 .ambra-graph-node text {
@@ -1985,9 +2218,9 @@ body,
 }
 
 .ambra-dimension-pill.is-active {
-  background: var(--lg-chip-purple-bg);
-  border-color: rgba(124, 58, 237, 0.35);
-  color: var(--lg-chip-purple-ink);
+  background: var(--lg-ink);
+  border-color: var(--lg-ink);
+  color: var(--lg-paper);
   font-weight: 600;
 }
 
@@ -2017,20 +2250,20 @@ body,
 }
 
 .ambra-memory-card.is-boundary-pinned {
-  border-color: rgba(239, 68, 68, 0.32);
+  border-color: rgba(176, 82, 54, 0.28);
   background: linear-gradient(
     135deg,
-    rgba(254, 242, 242, 0.72),
-    var(--lg-wing-bg)
+    rgba(250, 243, 236, 0.92),
+    var(--lg-paper)
   );
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-memory-card.is-boundary-pinned {
-  border-color: rgba(248, 113, 113, 0.34);
+  border-color: rgba(217, 119, 87, 0.32);
   background: linear-gradient(
     135deg,
-    rgba(127, 29, 29, 0.22),
-    var(--lg-wing-bg)
+    rgba(64, 34, 24, 0.34),
+    var(--lg-paper)
   );
 }
 
@@ -2062,39 +2295,40 @@ body,
 }
 
 .ambra-role-badge.is-self {
-  background: rgba(59, 130, 246, 0.12);
-  color: #1d4ed8;
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  color: var(--lg-muted);
 }
 
 .ambra-role-badge.is-shared-bond {
-  background: rgba(236, 72, 153, 0.12);
-  color: #be185d;
+  background: rgba(184, 106, 30, 0.11);
+  color: var(--lg-accent-ink);
 }
 
 .ambra-role-badge.is-promise {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  background: rgba(168, 116, 42, 0.13);
+  color: #855210;
 }
 
 .ambra-role-badge.is-boundary {
-  background: rgba(239, 68, 68, 0.14);
-  color: #dc2626;
+  background: rgba(176, 72, 48, 0.12);
+  color: #9f3a24;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-role-badge.is-self {
-  color: #93c5fd;
+  color: var(--lg-muted);
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-role-badge.is-shared-bond {
-  color: #f9a8d4;
+  color: var(--lg-accent-ink);
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-role-badge.is-promise {
-  color: #fcd34d;
+  color: #e9c080;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-role-badge.is-boundary {
-  color: #fca5a5;
+  color: #f0a896;
 }
 
 .ambra-pin-tag {
@@ -2114,30 +2348,30 @@ body,
 }
 
 .ambra-memory-status.is-active {
-  background: rgba(34, 197, 94, 0.14);
-  color: #15803d;
+  background: rgba(58, 125, 88, 0.12);
+  color: #2c6a48;
 }
 
 .ambra-memory-status.is-superseded {
-  background: rgba(168, 85, 247, 0.14);
-  color: #7e22ce;
+  background: rgba(138, 114, 88, 0.14);
+  color: #6b533b;
 }
 
 .ambra-memory-status.is-forgotten {
-  background: rgba(239, 68, 68, 0.14);
-  color: #dc2626;
+  background: rgba(185, 56, 44, 0.12);
+  color: #b4342a;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-memory-status.is-active {
-  color: #86efac;
+  color: #8fd1ab;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-memory-status.is-superseded {
-  color: #d8b4fe;
+  color: #d6c3ad;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-memory-status.is-forgotten {
-  color: #fca5a5;
+  color: #f5a39b;
 }
 
 .ambra-memory-card-actions {
@@ -2170,10 +2404,12 @@ body,
   display: inline-flex;
   align-items: center;
   padding: 2px 9px;
-  border-radius: var(--lg-capsule-radius);
+  border-radius: 7px;
   background: var(--lg-surface-subtle);
   border: 1px solid var(--lg-hairline);
-  font-size: 11.5px;
+  font-family: var(--lg-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   color: var(--lg-muted);
 }
 
@@ -2562,13 +2798,13 @@ body,
 }
 
 .ambra-mood-aura.is-positive {
-  border-color: rgba(34, 197, 94, 0.28);
-  background: rgba(34, 197, 94, 0.07);
+  border-color: rgba(184, 106, 30, 0.24);
+  background: rgba(184, 106, 30, 0.065);
 }
 
 .ambra-mood-aura.is-low {
-  border-color: rgba(139, 92, 246, 0.28);
-  background: rgba(139, 92, 246, 0.08);
+  border-color: rgba(120, 104, 90, 0.24);
+  background: rgba(120, 104, 90, 0.08);
 }
 
 .ambra-mood-aura-main {
@@ -2778,30 +3014,37 @@ body,
 }
 
 .ambra-bubble {
-  padding: 8px 12px;
-  border-radius: 14px;
+  padding: 9px 13px;
+  border-radius: 15px;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.58;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .ambra-bubble.is-user {
-  background: var(--lg-accent);
-  color: #ffffff;
+  background: var(--lg-user-bubble-bg);
+  color: var(--lg-user-bubble-ink);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 3px 10px rgba(24, 20, 16, 0.1);
   border-bottom-right-radius: 4px;
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-bubble.is-user {
-  color: #081224;
+  border-color: var(--lg-accent-border);
+  color: var(--lg-user-bubble-ink);
 }
 
 .ambra-bubble.is-assistant {
-  background: var(--lg-paper);
+  background: var(--lg-paper-elevated);
   color: var(--lg-ink);
   border: 1px solid var(--lg-hairline);
   border-bottom-left-radius: 4px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 2px 8px rgba(32, 24, 14, 0.035);
 }
 
 .ambra-bubble.is-entering {
@@ -2867,7 +3110,7 @@ body,
   border: 1px solid var(--lg-hairline);
   font-size: 11.5px;
   color: var(--lg-muted);
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.12);
+  box-shadow: 0 0 14px rgba(184, 106, 30, 0.12);
 }
 
 .ambra-typing-dots {
@@ -2907,10 +3150,9 @@ body,
 /* Collapsible InnerThoughtFold */
 .ambra-inner-thought {
   width: 100%;
-  border-radius: 10px;
-  background: var(--lg-chip-purple-bg);
-  border: 1px solid rgba(124, 58, 237, 0.18);
-  backdrop-filter: blur(10px);
+  border-radius: 11px;
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-accent-border);
   overflow: hidden;
 }
 
@@ -2919,10 +3161,10 @@ body,
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 5px 9px;
+  padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--lg-chip-purple-ink);
+  color: var(--lg-accent-ink);
 }
 
 .ambra-inner-thought-label {
@@ -2932,11 +3174,12 @@ body,
 }
 
 .ambra-inner-thought-body {
-  padding: 6px 9px 8px;
-  border-top: 1px solid rgba(124, 58, 237, 0.14);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--lg-ink);
+  padding: 6px 10px 9px;
+  border-top: 1px solid var(--lg-hairline);
+  font-family: var(--lg-font-serif);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--lg-muted);
   white-space: pre-wrap;
 }
 
@@ -3007,7 +3250,7 @@ body,
 
 .ambra-roundtable-role-card.has-content {
   background: var(--lg-nudge-bg);
-  border-color: rgba(26, 115, 232, 0.22);
+  border-color: var(--lg-accent-border);
 }
 
 .ambra-roundtable-role-head {
@@ -3077,17 +3320,31 @@ body,
   flex-shrink: 0;
 }
 
-/* Chat Composer */
+/* Chat Composer — Double-Bezel Command Island */
 .ambra-chat-composer {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 10px;
-  border-radius: var(--lg-radius-inner);
-  background: var(--lg-paper);
-  border: 1px solid var(--lg-hairline);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--lg-paper-elevated);
+  border: 1px solid var(--lg-hairline-strong);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 6px 20px -6px rgba(32, 24, 14, 0.07),
+    0 0 0 3px rgba(28, 24, 19, 0.022);
+  transition:
+    border-color 180ms var(--lg-motion-curve),
+    box-shadow 180ms var(--lg-motion-curve);
+}
+
+.ambra-chat-composer:focus-within {
+  border-color: var(--lg-accent-border);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight),
+    0 8px 24px -6px rgba(146, 78, 15, 0.12),
+    0 0 0 3px var(--lg-accent-soft);
 }
 
 .ambra-composer-debounce-bar {
@@ -3098,7 +3355,7 @@ body,
   padding: 5px 10px;
   border-radius: 10px;
   background: var(--lg-accent-soft);
-  border: 1px solid rgba(26, 115, 232, 0.22);
+  border: 1px solid var(--lg-accent-border);
   font-size: 11.5px;
   color: var(--lg-accent-ink);
 }
@@ -3132,7 +3389,7 @@ body,
 
 .ambra-composer-chip.is-active {
   background: var(--lg-accent-soft);
-  border-color: rgba(26, 115, 232, 0.25);
+  border-color: var(--lg-accent-border);
   color: var(--lg-accent-ink);
 }
 
@@ -3323,7 +3580,9 @@ body,
 }
 
 .ambra-gauge-metric {
-  font-size: 12.5px;
+  font-family: var(--lg-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   font-weight: 650;
   color: var(--lg-accent-ink);
 }

@@ -22,11 +22,11 @@ import { taskCheckboxExtension } from "./taskCheckboxExtension";
 
 const ambraHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "700" },
-  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.strong, fontWeight: "680" },
   { tag: tags.emphasis, fontStyle: "italic" },
-  { tag: tags.monospace, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
-  { tag: tags.link, color: "var(--lg-accent, #1a73e8)" },
-  { tag: tags.meta, color: "var(--lg-muted, #5f6b7d)" },
+  { tag: tags.monospace, fontFamily: "var(--lg-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)" },
+  { tag: tags.link, color: "var(--lg-accent, #b86a1e)" },
+  { tag: tags.meta, color: "var(--lg-muted, #6e675f)" },
 ]);
 
 export function createAmbraTheme(theme: "light" | "dark"): Extension {
@@ -34,23 +34,23 @@ export function createAmbraTheme(theme: "light" | "dark"): Extension {
     {
       "&": {
         backgroundColor: "transparent",
-        color: "var(--lg-ink, #111827)",
+        color: "var(--lg-ink, #181614)",
       },
       ".cm-content": {
-        caretColor: "var(--lg-accent, #1a73e8)",
+        caretColor: "var(--lg-accent, #b86a1e)",
       },
       "&.cm-focused .cm-cursor": {
-        borderLeftColor: "var(--lg-accent, #1a73e8)",
+        borderLeftColor: "var(--lg-accent, #b86a1e)",
       },
       "&.cm-focused .cm-selectionBackground, ::selection": {
         backgroundColor:
           theme === "dark"
-            ? "rgba(96, 165, 250, 0.24)"
-            : "rgba(26, 115, 232, 0.16)",
+            ? "rgba(223, 150, 66, 0.24)"
+            : "rgba(184, 106, 30, 0.16)",
       },
       ".cm-gutters": {
         backgroundColor: "transparent",
-        color: "var(--lg-muted, #5f6b7d)",
+        color: "var(--lg-muted, #6e675f)",
         border: "none",
       },
     },

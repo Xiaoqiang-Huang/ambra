@@ -8,112 +8,143 @@
   justify-content: center;
   gap: 6px;
   border-radius: var(--lg-capsule-radius, 9999px);
-  font-weight: 600;
+  font-weight: 580;
+  letter-spacing: -0.005em;
   border: 1px solid transparent;
   transition:
-    background-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
-    border-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
-    color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
-    transform 120ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1));
+    background-color 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 140ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1));
   cursor: pointer;
   white-space: nowrap;
 }
 
 .ambra-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.975) translateY(0.5px);
 }
 
 .ambra-btn:disabled {
-  opacity: 0.52;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 .ambra-btn--sm {
-  height: 28px;
-  padding: 0 11px;
+  height: 30px;
+  padding: 0 12px;
   font-size: 12px;
 }
 
 .ambra-btn--md {
-  height: 34px;
-  padding: 0 15px;
+  height: 36px;
+  padding: 0 16px;
   font-size: 13px;
 }
 
 .ambra-btn--primary {
-  background: var(--lg-accent, #1a73e8);
-  color: #ffffff;
+  background: linear-gradient(180deg, var(--lg-accent-bright, #c67626) 0%, var(--lg-accent, #b86a1e) 100%);
+  color: #fffcf7;
+  border-color: rgba(120, 64, 12, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(146, 78, 15, 0.2);
 }
 
-.ambra-workbench[data-theme="dark"] .ambra-btn--primary {
-  color: #081224;
+.ambra-workbench[data-theme="dark"] .ambra-btn--primary,
+.ambra-quick-capture-shell[data-theme="dark"] .ambra-btn--primary {
+  background: linear-gradient(180deg, #e7a455 0%, var(--lg-accent, #df9642) 100%);
+  color: #18120b;
+  border-color: rgba(255, 219, 173, 0.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 4px 14px rgba(0, 0, 0, 0.38);
 }
 
 .ambra-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  filter: brightness(1.05);
+  transform: translateY(-0.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 14px rgba(146, 78, 15, 0.26);
 }
 
 .ambra-btn--ghost {
-  background: var(--lg-surface-subtle, rgba(15, 23, 42, 0.04));
-  color: var(--lg-ink, #111827);
-  border-color: var(--lg-hairline, rgba(15, 23, 42, 0.08));
+  background: var(--lg-paper-elevated, #ffffff);
+  color: var(--lg-ink, #181614);
+  border-color: var(--lg-hairline-strong, rgba(28, 25, 23, 0.11));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 1px 2px rgba(28, 24, 19, 0.035);
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-btn--ghost,
+.ambra-quick-capture-shell[data-theme="dark"] .ambra-btn--ghost {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .ambra-btn--ghost:hover:not(:disabled) {
-  background: var(--lg-surface-hover, rgba(15, 23, 42, 0.08));
+  background: var(--lg-surface-hover, rgba(28, 25, 23, 0.055));
+  border-color: var(--lg-accent-border, rgba(184, 106, 30, 0.28));
 }
 
 .ambra-btn--danger {
-  background: rgba(239, 68, 68, 0.12);
-  color: #dc2626;
-  border-color: rgba(239, 68, 68, 0.25);
+  background: rgba(185, 56, 44, 0.09);
+  color: #b4342a;
+  border-color: rgba(185, 56, 44, 0.22);
 }
 
 .ambra-workbench[data-theme="dark"] .ambra-btn--danger {
-  color: #fca5a5;
-  background: rgba(239, 68, 68, 0.2);
+  color: #f5a39b;
+  background: rgba(220, 76, 62, 0.16);
+  border-color: rgba(245, 163, 155, 0.24);
 }
 
 .ambra-btn--danger:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(185, 56, 44, 0.15);
 }
 
-/* GlassCard */
+/* GlassCard — Double-Bezel Tactile Surface (GPU-safe: no backdrop-blur inside scroll containers) */
 .ambra-glass-card {
   position: relative;
-  border-radius: var(--lg-radius-inner, 12px);
-  background: var(--lg-wing-bg, rgba(248, 250, 255, 0.78));
-  backdrop-filter: var(--lg-wing-blur, blur(18px) saturate(155%));
-  -webkit-backdrop-filter: var(--lg-wing-blur, blur(18px) saturate(155%));
-  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.065));
-  color: var(--lg-ink, #111827);
+  border-radius: var(--lg-radius-inner, 14px);
+  background: var(--lg-card-bg, rgba(255, 255, 255, 0.76));
+  border: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.075));
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight, rgba(255, 255, 255, 0.85)),
+    0 2px 10px rgba(32, 25, 16, 0.028);
+  color: var(--lg-ink, #181614);
+  transition:
+    border-color 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 200ms var(--lg-motion-curve, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .ambra-glass-card--elevated {
-  background: var(--lg-paper, #ffffff);
+  background: var(--lg-paper, #fcfbf8);
   box-shadow: var(--lg-shadow-paper);
 }
 
 .ambra-glass-card--pad-sm {
-  padding: 10px 12px;
+  padding: 12px 14px;
 }
 
 .ambra-glass-card--pad-md {
-  padding: 16px 18px;
+  padding: 18px 20px;
 }
 
 .ambra-glass-card--pad-lg {
-  padding: 24px 28px;
-}
-
-.ambra-glass-card--interactive {
-  transition:
-    transform 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
-    background-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1));
+  padding: 26px 30px;
 }
 
 .ambra-glass-card--interactive:hover {
-  background: var(--lg-surface-hover, rgba(15, 23, 42, 0.055));
+  border-color: var(--lg-accent-border, rgba(184, 106, 30, 0.28));
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 var(--lg-bezel-highlight, rgba(255, 255, 255, 0.9)),
+    0 10px 26px rgba(32, 25, 16, 0.06);
 }
 
 /* Modal */

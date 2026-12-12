@@ -213,8 +213,8 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
           </label>
         </div>
 
-        <div className="ambra-form-grid" style={{ marginTop: 14 }}>
-          <label className="ambra-switch">
+        <div className="ambra-form-grid ambra-desktop-behavior-grid">
+          <label className="ambra-checkbox-row">
             <input
               type="checkbox"
               aria-label="开机自动启动"
@@ -224,7 +224,7 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
             <span>开机自动启动（写入当前用户启动项）</span>
           </label>
 
-          <label className="ambra-switch">
+          <label className="ambra-checkbox-row">
             <input
               type="checkbox"
               aria-label="关闭窗口最小化到托盘"

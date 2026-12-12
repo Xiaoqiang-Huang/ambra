@@ -402,9 +402,12 @@ export function App({
         <div className="ambra-left-header">
           <div className="ambra-brand">
             <span className="ambra-brand-mark" aria-hidden="true">
-              A
+              <span className="ambra-brand-gem" />
             </span>
-            <span className="ambra-brand-name">Ambra 琥珀</span>
+            <div className="ambra-brand-text">
+              <span className="ambra-brand-name">Ambra</span>
+              <span className="ambra-brand-sub">琥珀</span>
+            </div>
           </div>
           <button
             type="button"
@@ -506,7 +509,11 @@ export function App({
             )}
           </div>
         </header>
-        <div className="ambra-center-scroll">{renderCenterStage()}</div>
+        <div className="ambra-center-scroll">
+          <div key={activeTab} className="ambra-stage-view">
+            {renderCenterStage()}
+          </div>
+        </div>
       </main>
 
       {/* Right Companion Cabin */}
@@ -541,11 +548,17 @@ export function App({
           <>
             <div className="ambra-cabin-header">
               <div className="ambra-cabin-header-actions">
-                <span className="ambra-chip">
-                  <Sparkles size={12} />
-                  <span>数字分身舱</span>
-                </span>
-                <div>
+                <div className="ambra-cabin-identity">
+                  <div className="ambra-orb is-size-md" aria-hidden="true">
+                    <span className="ambra-orb-core" />
+                    <span className="ambra-orb-specular" />
+                  </div>
+                  <div className="ambra-cabin-identity-copy">
+                    <span className="ambra-cabin-identity-title">数字分身舱</span>
+                    <span className="ambra-cabin-identity-sub">本地记忆共生体</span>
+                  </div>
+                </div>
+                <div className="ambra-cabin-controls">
                   <button
                     type="button"
                     className="ambra-icon-btn"
@@ -565,10 +578,6 @@ export function App({
                     <PanelRightClose size={15} />
                   </button>
                 </div>
-              </div>
-              <div className="ambra-orb is-size-lg" aria-hidden="true">
-                <span className="ambra-orb-core" />
-                <span className="ambra-orb-specular" />
               </div>
             </div>
             <div
