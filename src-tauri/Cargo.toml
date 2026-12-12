@@ -26,8 +26,10 @@ ambra-vision = { path = "crates/ambra-vision" }
 ambra-companion = { path = "crates/ambra-companion" }
 
 async-trait = "0.1"
+base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 hex = "0.4"
+keyring = { version = "3", features = ["windows-native"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rusqlite = { version = "0.32", features = ["bundled", "chrono", "serde_json"] }
@@ -69,7 +71,9 @@ ambra-ai = { workspace = true }
 ambra-memory = { workspace = true }
 ambra-vision = { workspace = true }
 ambra-companion = { workspace = true }
+base64 = { workspace = true }
 chrono = { workspace = true }
+keyring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true }

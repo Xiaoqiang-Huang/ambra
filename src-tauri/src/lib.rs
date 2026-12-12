@@ -1,9 +1,11 @@
+pub mod commands;
+pub mod secrets;
 pub mod state;
 
 use std::path::PathBuf;
 
 use ambra_core::dto::AppHealthDto;
-use ambra_core::{AmbraError, AppConfig, AppPaths};
+use ambra_core::{AmbraError, AppPaths};
 use tauri::{Manager, State};
 
 use crate::state::AppState;
@@ -11,19 +13,6 @@ use crate::state::AppState;
 #[tauri::command]
 async fn app_health(state: State<'_, AppState>) -> Result<AppHealthDto, AmbraError> {
     Ok(state.health().await)
-}
-
-#[tauri::command]
-async fn settings_get(state: State<'_, AppState>) -> Result<AppConfig, AmbraError> {
-    Ok(state.get_config().await)
-}
-
-#[tauri::command]
-async fn settings_update(
-    state: State<'_, AppState>,
-    patch: serde_json::Value,
-) -> Result<AppConfig, AmbraError> {
-    state.update_config_with_patch(patch).await
 }
 
 fn resolve_runtime_paths(app: &tauri::App) -> AppPaths {
@@ -61,13 +50,43 @@ pub fn run() {
         .setup(|app| {
             let paths = resolve_runtime_paths(app);
             let app_state = AppState::load_or_init(paths)?;
+
+            let configured_vault =
+                tauri::async_runtime::block_on(async { app_state.get_config().await.vault_path });
+            if let Some(vault_path_str) = configured_vault {
+                let vault_path = PathBuf::from(&vault_path_str);
+                if vault_path.is_dir() {
+                    let app_handle = app.handle().clone();
+                    let _ = tauri::async_runtime::block_on(async {
+                        app_state
+                            .open_vault_runtime(&vault_path, false, Some(&app_handle))
+                            .await
+                    });
+                }
+            }
+
             app.manage(app_state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_health,
-            settings_get,
-            settings_update
+            commands::settings::settings_get,
+            commands::settings::settings_update,
+            commands::settings::ai_set_secret,
+            commands::settings::ai_has_secret,
+            commands::settings::ai_test_connection,
+            commands::settings::ai_detect_local_ollama,
+            commands::vault::vault_open_or_create,
+            commands::vault::vault_get_tree,
+            commands::vault::vault_read_doc,
+            commands::vault::vault_write_doc,
+            commands::vault::vault_create_doc,
+            commands::vault::vault_delete_doc,
+            commands::vault::vault_rename_doc,
+            commands::vault::vault_save_attachment,
+            commands::vault::vault_search_hybrid,
+            commands::vault::vault_get_graph,
+            commands::vault::editor_set_active_doc,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ambra application");
