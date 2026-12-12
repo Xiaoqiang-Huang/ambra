@@ -16,6 +16,7 @@ import {
   Sun,
 } from "lucide-react";
 import { ToastContainer } from "./components";
+import { ChatCabin } from "./features/companion";
 import { MemoryWorkbench } from "./features/memory";
 import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
 import { ModelSlotsPanel } from "./features/settings/ModelSlotsPanel";
@@ -583,15 +584,11 @@ export function App({
                 <span className="ambra-orb-specular" />
               </div>
             </div>
-            <div className="ambra-cabin-body">
-              {customCabin ?? (
-                <div
-                  className="ambra-cabin-card"
-                  data-testid="default-right-cabin"
-                >
-                  陪伴状态待命中。支持伴侣对话、4 角色内在议会圆桌与主动关怀脉冲。
-                </div>
-              )}
+            <div
+              className="ambra-cabin-body"
+              data-testid={customCabin === null ? "default-right-cabin" : undefined}
+            >
+              {customCabin ?? <ChatCabin autoInit={autoBootstrap} />}
             </div>
           </>
         )}
