@@ -1,6 +1,18 @@
+pub mod chunker;
+pub mod parser;
+pub mod tree;
+pub mod watcher;
+pub mod wikilinks;
+
 use std::path::{Path, PathBuf};
 
 use ambra_core::{resolve_safe_vault_path, AmbraError};
+
+pub use chunker::{chunk_markdown_body, ParsedChunk};
+pub use parser::{parse_document, ParsedVaultDoc};
+pub use tree::{sanitize_attachment_filename, RenameRewriteResult, VaultEngine};
+pub use watcher::{start_vault_watcher, VaultWatchEvent, VaultWatcherHandle};
+pub use wikilinks::{extract_wikilinks, resolve_wikilink_target, rewrite_wikilinks, ParsedLink};
 
 #[derive(Debug, Clone)]
 pub struct VaultHandle {

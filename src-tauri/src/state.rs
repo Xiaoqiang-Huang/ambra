@@ -1,14 +1,43 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ambra_ai::{AiClient, HttpAiClient};
 use ambra_companion::CompanionRuntime;
 use ambra_core::config::compute_vault_id;
-use ambra_core::dto::{AppHealthDto, VaultInfo};
-use ambra_core::{validate_cache_isolation, AmbraError, AppConfig, AppPaths};
+use ambra_core::dto::{AppHealthDto, BudgetBucket, VaultIndexUpdatedPayload, VaultInfo};
+use ambra_core::{validate_cache_isolation, AiProviderKind, AmbraError, AppConfig, AppPaths};
+use ambra_db::repos::vault_repo::{DocChunkInput, DocLinkInput, UpsertDocumentInput};
+use ambra_db::DbHandle;
+use ambra_vault::{
+    parse_document, start_vault_watcher, ParsedVaultDoc, VaultEngine, VaultWatchEvent,
+    VaultWatcherHandle,
+};
 use ambra_vision::VisionStateService;
+use chrono::Local;
+use tauri::Emitter;
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::AbortHandle;
+
+use crate::secrets::{slot_secret_account, OsKeyringStore, SecretStore};
+
+const MAX_RECENT_VAULTS: usize = 10;
+const EMBEDDING_BATCH_SIZE: usize = 32;
+const MAX_EMBEDDING_BATCHES_PER_RUN: usize = 32;
+
+const STARTER_WELCOME_MD: &str = r#"---
+title: Welcome to Ambra
+tags: [ambra, welcome]
+---
+
+# Welcome to Ambra (琥珀)
+
+Your local-first knowledge vault and AI companion workspace is ready.
+
+- Create notes or link ideas with `[[wikilinks]]`.
+- Mark private notes with `ai_processing: false` in frontmatter or `#private` / `#绝密` to exclude them from AI indexing and screen sense.
+"#;
 
 #[derive(Debug)]
 pub struct ActiveTurnHandle {
@@ -82,18 +111,40 @@ impl TurnRegistry {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ActiveVaultRuntime {
     pub vault_id: String,
     pub root_path: PathBuf,
     pub db_path: PathBuf,
     pub screen_cache_dir: PathBuf,
+    pub db: DbHandle,
+    pub vault: VaultEngine,
+    pub watcher_handle: Arc<Mutex<Option<VaultWatcherHandle>>>,
+    pub watcher_task: Option<AbortHandle>,
+}
+
+impl std::fmt::Debug for ActiveVaultRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ActiveVaultRuntime")
+            .field("vault_id", &self.vault_id)
+            .field("root_path", &self.root_path)
+            .field("db_path", &self.db_path)
+            .field("screen_cache_dir", &self.screen_cache_dir)
+            .field("has_watcher_task", &self.watcher_task.is_some())
+            .finish()
+    }
 }
 
 impl ActiveVaultRuntime {
     pub fn shutdown(&mut self) {
-        // W2/W3/W6b/W7a will flush and drop DbWriteActor, notify watcher,
-        // and background scheduler tasks here.
+        if let Some(abort) = self.watcher_task.take() {
+            abort.abort();
+        }
+        if let Ok(mut guard) = self.watcher_handle.lock() {
+            if let Some(mut handle) = guard.take() {
+                handle.shutdown();
+            }
+        }
     }
 }
 
@@ -103,12 +154,25 @@ pub struct AppState {
     pub active_vault: Arc<RwLock<Option<ActiveVaultRuntime>>>,
     pub turn_registry: Arc<TurnRegistry>,
     pub active_doc_path: Arc<RwLock<Option<String>>>,
+    pub active_doc_ai_excluded: Arc<AtomicBool>,
     pub screen_reader: Arc<VisionStateService>,
     pub companion: Arc<CompanionRuntime>,
+    pub ai_client: Arc<dyn AiClient>,
+    pub secret_store: Arc<dyn SecretStore>,
 }
 
 impl AppState {
     pub fn load_or_init(paths: AppPaths) -> Result<Self, AmbraError> {
+        let ai_client: Arc<dyn AiClient> = Arc::new(HttpAiClient::new()?);
+        let secret_store: Arc<dyn SecretStore> = Arc::new(OsKeyringStore::new());
+        Self::load_or_init_with(paths, ai_client, secret_store)
+    }
+
+    pub fn load_or_init_with(
+        paths: AppPaths,
+        ai_client: Arc<dyn AiClient>,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Result<Self, AmbraError> {
         let config = load_config_from_disk(&paths.config_path)?;
         let screen_reader = Arc::new(VisionStateService::default());
         let companion = Arc::new(CompanionRuntime::new(screen_reader.clone()));
@@ -118,8 +182,11 @@ impl AppState {
             active_vault: Arc::new(RwLock::new(None)),
             turn_registry: Arc::new(TurnRegistry::new()),
             active_doc_path: Arc::new(RwLock::new(None)),
+            active_doc_ai_excluded: Arc::new(AtomicBool::new(false)),
             screen_reader,
             companion,
+            ai_client,
+            secret_store,
         })
     }
 
@@ -139,8 +206,35 @@ impl AppState {
         Ok(next)
     }
 
-    pub async fn open_vault_runtime(&self, vault_root: &Path) -> Result<VaultInfo, AmbraError> {
-        if !vault_root.exists() || !vault_root.is_dir() {
+    pub async fn require_active_vault(&self) -> Result<ActiveVaultRuntime, AmbraError> {
+        self.active_vault
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| AmbraError::VaultIo("No active vault opened".to_string()))
+    }
+
+    pub async fn open_vault_runtime(
+        &self,
+        vault_root: &Path,
+        create_if_missing: bool,
+        app_handle: Option<&tauri::AppHandle>,
+    ) -> Result<VaultInfo, AmbraError> {
+        if create_if_missing {
+            if !vault_root.exists() {
+                std::fs::create_dir_all(vault_root).map_err(|e| {
+                    AmbraError::VaultIo(format!(
+                        "Failed to create vault directory '{}': {e}",
+                        vault_root.display()
+                    ))
+                })?;
+            } else if !vault_root.is_dir() {
+                return Err(AmbraError::VaultIo(format!(
+                    "Vault path exists and is not a directory: '{}'",
+                    vault_root.display()
+                )));
+            }
+        } else if !vault_root.exists() || !vault_root.is_dir() {
             return Err(AmbraError::VaultIo(format!(
                 "Vault directory does not exist: '{}'",
                 vault_root.display()
@@ -153,6 +247,22 @@ impl AppState {
                 vault_root.display()
             ))
         })?;
+
+        if create_if_missing {
+            let is_empty = std::fs::read_dir(&canonical_root)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false);
+            if is_empty {
+                let welcome_path = canonical_root.join("Welcome.md");
+                std::fs::write(&welcome_path, STARTER_WELCOME_MD).map_err(|e| {
+                    AmbraError::VaultIo(format!(
+                        "Failed to write starter Welcome.md '{}': {e}",
+                        welcome_path.display()
+                    ))
+                })?;
+            }
+        }
+
         let vault_id = compute_vault_id(&canonical_root);
         let db_path = self.paths.vault_db_path(&vault_id);
         let screen_cache_dir = self.paths.screen_cache_dir(&vault_id);
@@ -164,19 +274,171 @@ impl AppState {
         {
             let mut active_doc = self.active_doc_path.write().await;
             *active_doc = None;
+            self.active_doc_ai_excluded.store(false, Ordering::Relaxed);
         }
+        let previous_runtime = {
+            let mut runtime_guard = self.active_vault.write().await;
+            runtime_guard.take()
+        };
+        if let Some(mut prev) = previous_runtime {
+            prev.shutdown();
+            let _ = prev.db.flush().await;
+        }
+
+        let db = DbHandle::open(&db_path)?;
+        let vault = VaultEngine::new(canonical_root.clone())?;
+
+        // Initial vault scan/index into DbHandle (skipping unchanged docs via content_hash).
+        let all_paths = vault.list_markdown_paths()?;
+        let all_path_set: HashSet<&str> = all_paths.iter().map(String::as_str).collect();
+        let existing_docs = db.vault().list_documents().await?;
+        let mut existing_hashes: HashMap<String, String> =
+            HashMap::with_capacity(existing_docs.len());
+
+        for doc in existing_docs {
+            if !all_path_set.contains(doc.path.as_str()) {
+                db.vault().delete_document(doc.path).await?;
+            } else {
+                existing_hashes.insert(doc.path, doc.content_hash);
+            }
+        }
+
+        let mut indexed_changes: Vec<String> = Vec::new();
+        for rel_path in &all_paths {
+            let (content, mtime_ms) = vault.read_raw(rel_path)?;
+            let parsed = parse_document(rel_path, &content, mtime_ms, &all_paths);
+            if existing_hashes.get(rel_path) == Some(&parsed.content_hash) {
+                continue;
+            }
+            db.vault()
+                .upsert_document(parsed_to_upsert_input(parsed))
+                .await?;
+            indexed_changes.push(rel_path.clone());
+        }
+
+        let doc_count = all_paths.len();
+
+        // Start VaultWatcher background task.
+        let (watch_tx, mut watch_rx) = mpsc::unbounded_channel::<VaultWatchEvent>();
+        let watcher_handle = start_vault_watcher(canonical_root.clone(), watch_tx)?;
+
+        let watcher_vault = vault.clone();
+        let watcher_db = db.clone();
+        let watcher_config = self.config.clone();
+        let watcher_ai = self.ai_client.clone();
+        let watcher_secrets = self.secret_store.clone();
+        let watcher_app_handle = app_handle.cloned();
+
+        let watcher_join = tokio::spawn(async move {
+            while let Some(event) = watch_rx.recv().await {
+                let mut changed_paths = Vec::new();
+                let mut removed_paths = Vec::new();
+
+                for removed in event.removed_paths {
+                    if matches!(
+                        watcher_db.vault().delete_document(removed.clone()).await,
+                        Ok(true)
+                    ) {
+                        removed_paths.push(removed);
+                    }
+                }
+
+                if !event.changed_paths.is_empty() {
+                    if let Ok(current_paths) = watcher_vault.list_markdown_paths() {
+                        let existing_hashes: HashMap<String, String> = watcher_db
+                            .vault()
+                            .list_documents()
+                            .await
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|d| (d.path, d.content_hash))
+                            .collect();
+                        for changed in event.changed_paths {
+                            let Ok((content, mtime_ms)) = watcher_vault.read_raw(&changed) else {
+                                continue;
+                            };
+                            let parsed =
+                                parse_document(&changed, &content, mtime_ms, &current_paths);
+                            let doc_path = parsed.path.clone();
+                            if existing_hashes.get(&doc_path).map(String::as_str)
+                                == Some(parsed.content_hash.as_str())
+                            {
+                                continue;
+                            }
+                            if watcher_db
+                                .vault()
+                                .upsert_document(parsed_to_upsert_input(parsed))
+                                .await
+                                .is_ok()
+                            {
+                                changed_paths.push(doc_path);
+                            }
+                        }
+                    }
+                }
+
+                if !changed_paths.is_empty() || !removed_paths.is_empty() {
+                    let has_changes = !changed_paths.is_empty();
+                    if let Some(ref handle) = watcher_app_handle {
+                        let _ = handle.emit(
+                            "vault:index-updated",
+                            VaultIndexUpdatedPayload {
+                                changed_paths,
+                                removed_paths,
+                            },
+                        );
+                    }
+                    if has_changes {
+                        spawn_background_embedding_task(
+                            watcher_config.clone(),
+                            watcher_ai.clone(),
+                            watcher_secrets.clone(),
+                            watcher_db.clone(),
+                        );
+                    }
+                }
+            }
+        });
+
+        let runtime = ActiveVaultRuntime {
+            vault_id: vault_id.clone(),
+            root_path: canonical_root.clone(),
+            db_path,
+            screen_cache_dir,
+            db: db.clone(),
+            vault,
+            watcher_handle: Arc::new(Mutex::new(Some(watcher_handle))),
+            watcher_task: Some(watcher_join.abort_handle()),
+        };
+
         {
             let mut runtime_guard = self.active_vault.write().await;
-            if let Some(mut prev) = runtime_guard.take() {
-                prev.shutdown();
-            }
-            *runtime_guard = Some(ActiveVaultRuntime {
-                vault_id: vault_id.clone(),
-                root_path: canonical_root.clone(),
-                db_path,
-                screen_cache_dir,
-            });
+            *runtime_guard = Some(runtime);
         }
+
+        let root_str = canonical_root.to_string_lossy().into_owned();
+        {
+            let mut cfg = self.config.write().await;
+            cfg.vault_path = Some(root_str.clone());
+            update_recent_vaults(&mut cfg.recent_vaults, &root_str);
+            save_config_to_disk(&self.paths.config_path, &cfg)?;
+        }
+
+        if let Some(handle) = app_handle {
+            let _ = handle.emit(
+                "vault:index-updated",
+                VaultIndexUpdatedPayload {
+                    changed_paths: if indexed_changes.is_empty() {
+                        all_paths
+                    } else {
+                        indexed_changes
+                    },
+                    removed_paths: Vec::new(),
+                },
+            );
+        }
+
+        self.spawn_background_embedding(&db);
 
         let name = canonical_root
             .file_name()
@@ -186,10 +448,19 @@ impl AppState {
 
         Ok(VaultInfo {
             vault_id,
-            root_path: canonical_root.to_string_lossy().into_owned(),
+            root_path: root_str,
             name,
-            doc_count: 0,
+            doc_count,
         })
+    }
+
+    pub fn spawn_background_embedding(&self, db: &DbHandle) {
+        spawn_background_embedding_task(
+            self.config.clone(),
+            self.ai_client.clone(),
+            self.secret_store.clone(),
+            db.clone(),
+        );
     }
 
     pub async fn health(&self) -> AppHealthDto {
@@ -201,6 +472,141 @@ impl AppState {
             active_vault_id: guard.as_ref().map(|v| v.vault_id.clone()),
         }
     }
+}
+
+pub(crate) fn parsed_to_upsert_input(parsed: ParsedVaultDoc) -> UpsertDocumentInput {
+    UpsertDocumentInput {
+        path: parsed.path,
+        title: parsed.title,
+        frontmatter_json: parsed.frontmatter_json,
+        tags: parsed.tags,
+        ai_excluded: parsed.ai_excluded,
+        word_count: parsed.word_count,
+        content_hash: parsed.content_hash,
+        mtime_ms: parsed.mtime_ms,
+        chunks: parsed
+            .chunks
+            .into_iter()
+            .map(|c| DocChunkInput {
+                heading: c.heading,
+                chunk_index: c.chunk_index,
+                content: c.content,
+                content_hash: c.content_hash,
+            })
+            .collect(),
+        links: parsed
+            .links
+            .into_iter()
+            .map(|l| DocLinkInput {
+                target_raw: l.target_raw,
+                target_path: l.target_path,
+                alias: l.alias,
+            })
+            .collect(),
+    }
+}
+
+fn spawn_background_embedding_task(
+    config_lock: Arc<RwLock<AppConfig>>,
+    ai_client: Arc<dyn AiClient>,
+    secret_store: Arc<dyn SecretStore>,
+    db: DbHandle,
+) {
+    tokio::spawn(async move {
+        let config = config_lock.read().await.clone();
+        let slot = &config.ai_slots.embedding;
+        if !slot.enabled
+            || slot.provider == AiProviderKind::Disabled
+            || slot.model.trim().is_empty()
+        {
+            return;
+        }
+
+        let account = match slot_secret_account("embedding") {
+            Ok(acc) => acc,
+            Err(_) => return,
+        };
+        let api_key = secret_store.get_secret(&account).ok().flatten();
+
+        for _ in 0..MAX_EMBEDDING_BATCHES_PER_RUN {
+            let Ok(pending) = db.vault().fetch_pending_chunks(EMBEDDING_BATCH_SIZE).await else {
+                break;
+            };
+            if pending.is_empty() {
+                break;
+            }
+
+            let today = Local::now().format("%Y-%m-%d").to_string();
+            if db
+                .budget()
+                .try_consume(
+                    today,
+                    BudgetBucket::Embedding,
+                    config.budgets.daily_embedding_limit,
+                    0,
+                    0,
+                )
+                .await
+                .is_err()
+            {
+                break;
+            }
+
+            let inputs: Vec<String> = pending
+                .iter()
+                .map(|c| {
+                    if c.heading.trim().is_empty() {
+                        c.content.clone()
+                    } else {
+                        format!("{}\n{}", c.heading, c.content)
+                    }
+                })
+                .collect();
+
+            let Ok(vectors) = ai_client.embed(slot, api_key.as_deref(), inputs).await else {
+                break;
+            };
+
+            if vectors.len() != pending.len() {
+                break;
+            }
+            let Some(dim) = vectors.first().map(Vec::len) else {
+                break;
+            };
+            if dim == 0 {
+                break;
+            }
+
+            if db.ensure_vector_tables(dim, &slot.model).await.is_err() {
+                break;
+            }
+
+            let items: Vec<(i64, Vec<f32>)> = pending
+                .into_iter()
+                .zip(vectors)
+                .map(|(chunk, vec)| (chunk.chunk_id, vec))
+                .collect();
+
+            if db.vault().mark_chunks_embedded(items).await.is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn update_recent_vaults(recent_vaults: &mut Vec<String>, current_root: &str) {
+    recent_vaults.retain(|p| {
+        #[cfg(target_os = "windows")]
+        {
+            !p.eq_ignore_ascii_case(current_root)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            p != current_root
+        }
+    });
+    recent_vaults.insert(0, current_root.to_string());
+    recent_vaults.truncate(MAX_RECENT_VAULTS);
 }
 
 fn load_config_from_disk(path: &Path) -> Result<AppConfig, AmbraError> {
@@ -246,7 +652,12 @@ fn save_config_to_disk(path: &Path, config: &AppConfig) -> Result<(), AmbraError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ambra_ai::MockAiClient;
+    use ambra_core::dto::{MatchSource, SearchMode};
+    use ambra_core::AiSlotConfig;
     use tempfile::tempdir;
+
+    use crate::secrets::MemoryKeyringStore;
 
     fn test_paths(base: &Path) -> AppPaths {
         let exe_dir = base.join("bin");
@@ -256,13 +667,25 @@ mod tests {
         AppPaths::resolve(&exe_dir, &app_data, &local_app_data)
     }
 
+    fn test_state(base: &Path) -> (AppState, Arc<MockAiClient>, Arc<MemoryKeyringStore>) {
+        let mock_ai = Arc::new(MockAiClient::with_embedding_dim(32));
+        let keyring = Arc::new(MemoryKeyringStore::new());
+        let state = AppState::load_or_init_with(test_paths(base), mock_ai.clone(), keyring.clone())
+            .unwrap();
+        (state, mock_ai, keyring)
+    }
+
     #[tokio::test]
     async fn boots_cleanly_without_vault_and_switches_vault_atomically() {
         let tmp = tempdir().unwrap();
-        let state = AppState::load_or_init(test_paths(tmp.path())).unwrap();
+        let (state, _, _) = test_state(tmp.path());
         let health = state.health().await;
         assert!(!health.has_active_vault);
         assert_eq!(health.active_vault_id, None);
+        assert!(matches!(
+            state.require_active_vault().await,
+            Err(AmbraError::VaultIo(_))
+        ));
 
         let vault1 = tmp.path().join("Vault1");
         let vault2 = tmp.path().join("Vault2");
@@ -279,20 +702,49 @@ mod tests {
         );
         assert_eq!(state.turn_registry.active_count(), 1);
 
-        let info1 = state.open_vault_runtime(&vault1).await.unwrap();
+        let info1 = state
+            .open_vault_runtime(&vault1, false, None)
+            .await
+            .unwrap();
         assert_eq!(info1.name, "Vault1");
         assert_eq!(state.turn_registry.active_count(), 0);
         assert!(state.health().await.has_active_vault);
 
-        let info2 = state.open_vault_runtime(&vault2).await.unwrap();
+        let info2 = state
+            .open_vault_runtime(&vault2, false, None)
+            .await
+            .unwrap();
         assert_ne!(info1.vault_id, info2.vault_id);
         assert_eq!(state.health().await.active_vault_id, Some(info2.vault_id));
+
+        let cfg = state.get_config().await;
+        assert_eq!(cfg.recent_vaults.len(), 2);
+        assert_eq!(cfg.vault_path.as_deref(), Some(info2.root_path.as_str()));
+    }
+
+    #[tokio::test]
+    async fn create_if_missing_creates_dir_and_starter_welcome_note() {
+        let tmp = tempdir().unwrap();
+        let (state, _, _) = test_state(tmp.path());
+        let vault_dir = tmp.path().join("NewVault");
+        assert!(!vault_dir.exists());
+
+        let info = state
+            .open_vault_runtime(&vault_dir, true, None)
+            .await
+            .unwrap();
+        assert!(vault_dir.join("Welcome.md").is_file());
+        assert_eq!(info.doc_count, 1);
+
+        let detail = state.vault_read_doc("Welcome.md").await.unwrap();
+        assert!(detail.content.contains("Welcome to Ambra"));
+        assert!(!detail.ai_excluded);
     }
 
     #[tokio::test]
     async fn settings_update_enforces_consent_guard_and_persists() {
         let tmp = tempdir().unwrap();
-        let state = AppState::load_or_init(test_paths(tmp.path())).unwrap();
+        let (state, _, _) = test_state(tmp.path());
 
         let err = state
             .update_config_with_patch(serde_json::json!({
@@ -312,5 +764,288 @@ mod tests {
         assert_eq!(updated.theme, ambra_core::ThemeMode::Dark);
         assert!(updated.onboarding_completed);
         assert!(state.paths.config_path.exists());
+    }
+
+    #[tokio::test]
+    async fn vault_crud_rename_backlinks_hybrid_search_and_active_doc_work() {
+        let tmp = tempdir().unwrap();
+        let (state, mock_ai, _) = test_state(tmp.path());
+        let vault_dir = tmp.path().join("WorkVault");
+
+        state
+            .open_vault_runtime(&vault_dir, true, None)
+            .await
+            .unwrap();
+
+        // Create target note and linking note
+        state
+            .vault_create_doc(
+                "projects/Alpha.md".to_string(),
+                Some("# Alpha Project\n\nArchitecture notes about Rust SQLite.".to_string()),
+                None,
+            )
+            .await
+            .unwrap();
+        state
+            .vault_create_doc(
+                "notes/Index.md".to_string(),
+                Some("See [[Alpha|Project Alpha]] and [[Alpha#Details]].".to_string()),
+                None,
+            )
+            .await
+            .unwrap();
+        state
+            .vault_write_doc(
+                "private/Diary.md".to_string(),
+                "---\nai_processing: false\n---\nSecret diary entry".to_string(),
+                None,
+            )
+            .await
+            .unwrap();
+
+        let tree = state.vault_get_tree().await.unwrap();
+        assert!(!tree.is_empty());
+
+        let alpha_detail = state.vault_read_doc("projects/Alpha.md").await.unwrap();
+        assert_eq!(alpha_detail.backlinks.len(), 2);
+
+        // Rename with backlink rewrite
+        let rename_receipt = state
+            .vault_rename_doc(
+                "projects/Alpha.md".to_string(),
+                "projects/Beta.md".to_string(),
+                true,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(rename_receipt.new_path, "projects/Beta.md");
+        assert!(rename_receipt.updated_link_count >= 1);
+
+        let index_after = state.vault_read_doc("notes/Index.md").await.unwrap();
+        assert!(index_after.content.contains("[[Beta|Project Alpha]]"));
+        assert!(index_after.content.contains("[[Beta#Details]]"));
+
+        let beta_detail = state.vault_read_doc("projects/Beta.md").await.unwrap();
+        assert!(!beta_detail.backlinks.is_empty());
+
+        // Hybrid search falls back cleanly to FTS when embedding disabled
+        let fts_hits = state
+            .vault_search_hybrid("Rust SQLite".to_string(), Some(5), Some(SearchMode::Hybrid))
+            .await
+            .unwrap();
+        assert!(!fts_hits.is_empty());
+        assert_eq!(fts_hits[0].match_source, MatchSource::Fts);
+
+        // Enable embedding, index vectors, and verify hybrid search works
+        state
+            .update_config_with_patch(serde_json::json!({
+                "aiSlots": {
+                    "embedding": {
+                        "provider": "ollama",
+                        "baseUrl": "http://127.0.0.1:11434",
+                        "model": "nomic-embed-text",
+                        "enabled": true
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+
+        // Trigger embedding directly for deterministic test synchronization
+        let runtime = state.require_active_vault().await.unwrap();
+        let pending = runtime.db.vault().fetch_pending_chunks(10).await.unwrap();
+        assert!(!pending.is_empty());
+        let texts: Vec<String> = pending.iter().map(|c| c.content.clone()).collect();
+        let vecs = mock_ai
+            .embed(
+                &AiSlotConfig {
+                    provider: AiProviderKind::Ollama,
+                    base_url: "http://127.0.0.1:11434".to_string(),
+                    model: "nomic-embed-text".to_string(),
+                    enabled: true,
+                },
+                None,
+                texts,
+            )
+            .await
+            .unwrap();
+        runtime
+            .db
+            .ensure_vector_tables(vecs[0].len(), "nomic-embed-text")
+            .await
+            .unwrap();
+        let items: Vec<(i64, Vec<f32>)> = pending
+            .into_iter()
+            .zip(vecs)
+            .map(|(c, v)| (c.chunk_id, v))
+            .collect();
+        runtime
+            .db
+            .vault()
+            .mark_chunks_embedded(items)
+            .await
+            .unwrap();
+
+        let hybrid_hits = state
+            .vault_search_hybrid("Rust SQLite".to_string(), Some(5), Some(SearchMode::Hybrid))
+            .await
+            .unwrap();
+        assert!(!hybrid_hits.is_empty());
+        assert_eq!(hybrid_hits[0].match_source, MatchSource::Hybrid);
+
+        // Active doc privacy tracking
+        state
+            .set_active_doc(Some("private/Diary.md".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(
+            state.active_doc_path.read().await.as_deref(),
+            Some("private/Diary.md")
+        );
+        assert!(state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        state.set_active_doc(None).await.unwrap();
+        assert!(!state.active_doc_ai_excluded.load(Ordering::Relaxed));
+
+        // Graph + Delete
+        let graph = state.vault_get_graph(None, Some(2)).await.unwrap();
+        assert!(!graph.nodes.is_empty());
+
+        state
+            .vault_delete_doc("notes/Index.md".to_string(), None)
+            .await
+            .unwrap();
+        assert!(state.vault_read_doc("notes/Index.md").await.is_err());
+
+        // Attachment save with base64 + data URL prefix
+        let b64 =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"fake-png-data");
+        let att1 = state
+            .vault_save_attachment("projects/Beta.md", "diagram.png", &b64)
+            .await
+            .unwrap();
+        assert_eq!(att1.rel_path, "Attachments/diagram.png");
+        assert_eq!(att1.markdown_link, "![[diagram.png]]");
+
+        let att2 = state
+            .vault_save_attachment(
+                "projects/Beta.md",
+                "shot.png",
+                &format!("data:image/png;base64,{b64}"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(att2.rel_path, "Attachments/shot.png");
+        assert!(vault_dir.join("Attachments/diagram.png").is_file());
+        assert!(vault_dir.join("Attachments/shot.png").is_file());
+
+        // Shutdown runtime cleanly
+        let taken = state.active_vault.write().await.take();
+        if let Some(mut rt) = taken {
+            rt.shutdown();
+            rt.db.flush().await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn watcher_reindexes_external_file_change_and_removal() {
+        let tmp = tempdir().unwrap();
+        let (state, _, _) = test_state(tmp.path());
+        let vault_dir = tmp.path().join("WatchVault");
+        state
+            .open_vault_runtime(&vault_dir, true, None)
+            .await
+            .unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+
+        let ext_file = vault_dir.join("ExternalNote.md");
+        std::fs::write(
+            &ext_file,
+            "# External\n\nWatcher indexed keyword xylophone.",
+        )
+        .unwrap();
+
+        let mut indexed = false;
+        for _ in 0..25 {
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            let hits = state
+                .vault_search_hybrid("xylophone".to_string(), Some(5), Some(SearchMode::Fts))
+                .await
+                .unwrap();
+            if !hits.is_empty() {
+                indexed = true;
+                break;
+            }
+        }
+        assert!(
+            indexed,
+            "VaultWatcher should index new external markdown file"
+        );
+
+        std::fs::remove_file(&ext_file).unwrap();
+        let mut removed = false;
+        for _ in 0..25 {
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            let hits = state
+                .vault_search_hybrid("xylophone".to_string(), Some(5), Some(SearchMode::Fts))
+                .await
+                .unwrap();
+            if hits.is_empty() {
+                removed = true;
+                break;
+            }
+        }
+        assert!(
+            removed,
+            "VaultWatcher should remove deleted external markdown file from index"
+        );
+
+        let taken = state.active_vault.write().await.take();
+        if let Some(mut rt) = taken {
+            rt.shutdown();
+            rt.db.flush().await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn settings_secrets_and_ai_connection_test_use_store_and_client() {
+        let tmp = tempdir().unwrap();
+        let (state, mock_ai, _) = test_state(tmp.path());
+
+        let fake_key = format!("test_{}_{}", "key", "1234567890abcdef");
+        state.set_slot_secret("chat", &fake_key).unwrap();
+        assert!(state.has_slot_secret("chat").unwrap());
+
+        state
+            .update_config_with_patch(serde_json::json!({
+                "aiSlots": {
+                    "chat": {
+                        "provider": "openai",
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "model": "gpt-4o-mini",
+                        "enabled": true
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+
+        let conn_res = state.test_ai_slot_connection("chat").await.unwrap();
+        assert!(conn_res.ok);
+        assert_eq!(
+            conn_res.models.as_deref(),
+            Some(&["gpt-4o-mini".to_string()][..])
+        );
+
+        let ollama_res = state.detect_local_ollama(None).await;
+        assert!(ollama_res.running);
+        assert!(!ollama_res.models.is_empty());
+
+        mock_ai.set_persistent_error(Some(AmbraError::AiProvider("offline".to_string())));
+        let offline_ollama = state.detect_local_ollama(None).await;
+        assert!(!offline_ollama.running);
+        assert!(offline_ollama.models.is_empty());
     }
 }

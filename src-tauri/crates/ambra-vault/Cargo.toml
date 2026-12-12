@@ -7,7 +7,16 @@ authors.workspace = true
 
 [dependencies]
 ambra-core = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+notify = "6"
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+sha2 = { workspace = true }
 tokio = { workspace = true }
+trash = "5"
 
 [dev-dependencies]
 tempfile = { workspace = true }
