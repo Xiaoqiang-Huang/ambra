@@ -216,4 +216,35 @@ mod tests {
             PrivacyDecision::Allowed
         );
     }
+
+    #[test]
+    fn mixed_case_env_inprivate_password_and_nested_ambra_path_are_blocked() {
+        let filter = ScreenPrivacyFilter::default();
+
+        for (app, title, excluded, expected_tier) in [
+            ("Code.exe", ".ENV - ambra", false, 2),
+            ("msedge.exe", "INPRIVATE Browsing", false, 2),
+            ("msedge.exe", "inprivate window", false, 2),
+            ("chrome.exe", "导出密码备份", false, 2),
+            (
+                "C:\\Users\\demo\\AppData\\Local\\Ambra\\ambra.exe",
+                "Ambra - Journal",
+                true,
+                3,
+            ),
+        ] {
+            let decision = filter.evaluate(app, title, excluded);
+            assert_eq!(
+                decision,
+                PrivacyDecision::Blocked {
+                    tier: expected_tier,
+                    reason: match decision {
+                        PrivacyDecision::Blocked { ref reason, .. } => reason.clone(),
+                        PrivacyDecision::Allowed => String::new(),
+                    }
+                },
+                "Expected tier {expected_tier} block for ({app}, {title}, {excluded})"
+            );
+        }
+    }
 }

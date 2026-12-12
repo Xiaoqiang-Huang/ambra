@@ -1081,4 +1081,114 @@ mod tests {
         );
         assert!(comp.delete_session(sess.id).await.unwrap());
     }
+
+    #[tokio::test]
+    async fn fts5_quotes_cjk_and_vec0_dimension_switch_across_all_tables() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let vault = db.vault();
+        let mem = db.memory();
+        let screen = db.screen();
+
+        vault
+            .upsert_document(UpsertDocumentInput {
+                path: "notes/quotes.md".to_string(),
+                title: "Quoted CJK".to_string(),
+                frontmatter_json: "{}".to_string(),
+                tags: vec![],
+                ai_excluded: false,
+                word_count: 10,
+                content_hash: "hq1".to_string(),
+                mtime_ms: 10,
+                chunks: vec![DocChunkInput {
+                    heading: "Syntax".to_string(),
+                    chunk_index: 0,
+                    content: "C++ foo:bar \"quoted\" 中文测试".to_string(),
+                    content_hash: "cq1".to_string(),
+                }],
+                links: vec![],
+            })
+            .await
+            .unwrap();
+
+        let m = mem
+            .insert_memory(NewPersonaMemory {
+                id: None,
+                dimension: PersonaDimension::IdeasQuestions,
+                memory_role: MemoryRole::SelfRole,
+                title: "Vector switch".to_string(),
+                content: "Switch vec0 from 3D to 5D cleanly".to_string(),
+                horizon: MemoryHorizon::Phase,
+                confidence: 0.9,
+                weight: 0.8,
+                salience: 0.7,
+                valid_at: None,
+                evolution_prev_id: None,
+                evolution_reason: None,
+                scene_id: None,
+                source_refs: vec![],
+                tags: vec![],
+                fingerprint: "fp_vec_switch".to_string(),
+            })
+            .await
+            .unwrap();
+
+        let _blk = screen
+            .insert_block(NewScreenActivityBlock {
+                id: None,
+                date: "2026-12-12".to_string(),
+                start_at: "2026-12-12T10:00:00Z".to_string(),
+                end_at: "2026-12-12T10:15:00Z".to_string(),
+                duration_sec: 900,
+                category: "coding".to_string(),
+                topic: "Vector table".to_string(),
+                summary: "Testing vec0 dimension switch".to_string(),
+                matched_doc_path: None,
+                focus_score: 80,
+                stuck_signal: false,
+                stuck_hint: None,
+                apps: vec!["Code.exe".to_string()],
+                keywords: vec!["vec0".to_string()],
+                analysis_mode: ScreenAnalysisMode::L0TextFallback,
+            })
+            .await
+            .unwrap();
+
+        // Populate 3D across all 3 vec0 tables
+        assert!(!db.ensure_vector_tables(3, "m-3d").await.unwrap());
+        let dc = vault.fetch_pending_chunks(10).await.unwrap();
+        let pm = mem.fetch_pending_memories(10).await.unwrap();
+        let sb = screen.fetch_pending_blocks(10).await.unwrap();
+        vault
+            .mark_chunks_embedded(vec![(dc[0].chunk_id, vec![1.0, 0.0, 0.0])])
+            .await
+            .unwrap();
+        mem.mark_memories_embedded(vec![(pm[0].rowid_key, vec![1.0, 0.0, 0.0])])
+            .await
+            .unwrap();
+        screen
+            .mark_blocks_embedded(vec![(sb[0].rowid_key, vec![1.0, 0.0, 0.0])])
+            .await
+            .unwrap();
+
+        // Switch to 5D -> resets all 3 tables to pending
+        assert!(db.ensure_vector_tables(5, "m-5d").await.unwrap());
+        assert_eq!(vault.fetch_pending_chunks(10).await.unwrap().len(), 1);
+        assert_eq!(mem.fetch_pending_memories(10).await.unwrap().len(), 1);
+        assert_eq!(screen.fetch_pending_blocks(10).await.unwrap().len(), 1);
+
+        // Quotes + C++ + foo:bar + CJK query works cleanly
+        let hits = vault
+            .search_chunks(
+                "C++ foo:bar \"quoted\" 中文测试".to_string(),
+                None,
+                5,
+                SearchMode::Fts,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+
+        let _ = m;
+    }
 }

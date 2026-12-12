@@ -82,10 +82,23 @@ impl BatchAnalyzer {
             }
 
             let block = build_l0_fallback_block(&input, &allowed_docs);
-            let saved = db
+            let saved = match db
                 .screen()
                 .merge_or_insert_block(block, SEMANTIC_MERGE_WINDOW_SECS)
-                .await?;
+                .await
+            {
+                Ok(saved) => saved,
+                Err(err) => {
+                    let _ = cache.commit_batch_cleanup(
+                        ScreenStorageMode::BurnAfterAnalysis,
+                        &input.staging_files,
+                        None,
+                        config.retention_hours,
+                        config.ring_max_mb,
+                    );
+                    return Err(err);
+                }
+            };
             cache.commit_batch_cleanup(
                 config.storage_mode,
                 &input.staging_files,
@@ -99,10 +112,23 @@ impl BatchAnalyzer {
         // MetadataOnly mode never composes/persists/uploads images.
         if config.storage_mode == ScreenStorageMode::MetadataOnly {
             let block = build_l0_fallback_block(&input, &allowed_docs);
-            let saved = db
+            let saved = match db
                 .screen()
                 .merge_or_insert_block(block, SEMANTIC_MERGE_WINDOW_SECS)
-                .await?;
+                .await
+            {
+                Ok(saved) => saved,
+                Err(err) => {
+                    let _ = cache.commit_batch_cleanup(
+                        ScreenStorageMode::BurnAfterAnalysis,
+                        &input.staging_files,
+                        None,
+                        config.retention_hours,
+                        config.ring_max_mb,
+                    );
+                    return Err(err);
+                }
+            };
             cache.commit_batch_cleanup(
                 config.storage_mode,
                 &input.staging_files,
@@ -176,7 +202,7 @@ impl BatchAnalyzer {
                 Err(AmbraError::BudgetExceeded(_)) => {}
                 Err(err) => {
                     let _ = cache.commit_batch_cleanup(
-                        config.storage_mode,
+                        ScreenStorageMode::BurnAfterAnalysis,
                         &input.staging_files,
                         Some(&grid_path),
                         config.retention_hours,
@@ -188,10 +214,23 @@ impl BatchAnalyzer {
         }
 
         let block = new_block.unwrap_or_else(|| build_l0_fallback_block(&input, &allowed_docs));
-        let saved = db
+        let saved = match db
             .screen()
             .merge_or_insert_block(block, SEMANTIC_MERGE_WINDOW_SECS)
-            .await?;
+            .await
+        {
+            Ok(saved) => saved,
+            Err(err) => {
+                let _ = cache.commit_batch_cleanup(
+                    ScreenStorageMode::BurnAfterAnalysis,
+                    &input.staging_files,
+                    Some(&grid_path),
+                    config.retention_hours,
+                    config.ring_max_mb,
+                );
+                return Err(err);
+            }
+        };
 
         cache.commit_batch_cleanup(
             config.storage_mode,
@@ -595,8 +634,10 @@ mod tests {
         );
 
         let guard = BudgetGuard::new();
-        let mut cfg = ScreenSenseConfig::default();
-        cfg.daily_vlm_budget = 1; // hard cap = 1 VLM call
+        let cfg = ScreenSenseConfig {
+            daily_vlm_budget: 1, // hard cap = 1 VLM call
+            ..Default::default()
+        };
         let slot = enabled_vision_slot();
 
         // Batch 1 uses VLM (1/1)
@@ -680,8 +721,10 @@ mod tests {
         let slot = enabled_vision_slot();
 
         // MetadataOnly never touches disk or VLM
-        let mut meta_cfg = ScreenSenseConfig::default();
-        meta_cfg.storage_mode = ScreenStorageMode::MetadataOnly;
+        let meta_cfg = ScreenSenseConfig {
+            storage_mode: ScreenStorageMode::MetadataOnly,
+            ..Default::default()
+        };
         let b_meta = BatchAnalyzer::analyze_and_commit(
             &db,
             &cache,
@@ -722,8 +765,10 @@ mod tests {
         for _ in 0..3 {
             guard.record_failure(AiSlotKind::Vision, "503 unavailable");
         }
-        let mut ring_cfg = ScreenSenseConfig::default();
-        ring_cfg.storage_mode = ScreenStorageMode::RingBuffer;
+        let ring_cfg = ScreenSenseConfig {
+            storage_mode: ScreenStorageMode::RingBuffer,
+            ..Default::default()
+        };
         let b_ring = BatchAnalyzer::analyze_and_commit(
             &db,
             &cache,
@@ -757,5 +802,74 @@ mod tests {
             .unwrap();
         assert_eq!(ring_stats.file_count, 1);
         assert!(ring_stats.bytes_used > 0);
+    }
+
+    #[tokio::test]
+    async fn cleans_up_staging_and_grid_when_merge_or_insert_block_fails() {
+        let tmp = tempdir().unwrap();
+        let vault = tmp.path().join("Vault");
+        let cache_dir = tmp.path().join("Cache");
+        std::fs::create_dir_all(&vault).unwrap();
+
+        let db = DbHandle::open_in_memory().unwrap();
+        db.write(|conn| {
+            conn.execute_batch("DROP TABLE screen_activity_blocks;")
+                .map_err(|e| AmbraError::Database(e.to_string()))
+        })
+        .await
+        .unwrap();
+
+        let cache = ScreenCacheManager::new(&vault, &cache_dir).unwrap();
+        let mock_ai = MockAiClient::new();
+        let guard = BudgetGuard::new();
+        let cfg = ScreenSenseConfig {
+            storage_mode: ScreenStorageMode::RingBuffer,
+            ..Default::default()
+        };
+        let slot = AiSlotConfig::default();
+
+        let f1 = cache
+            .write_staging_file("orphan1.jpg", &[1u8; 128])
+            .unwrap();
+        let f2 = cache
+            .write_staging_file("orphan2.jpg", &[2u8; 128])
+            .unwrap();
+        assert!(f1.exists());
+        assert!(f2.exists());
+
+        let err = BatchAnalyzer::analyze_and_commit(
+            &db,
+            &cache,
+            &mock_ai,
+            &guard,
+            &cfg,
+            &slot,
+            None,
+            BatchAnalysisInput {
+                date: "2026-12-12".to_string(),
+                start_at: "2026-12-12T12:00:00Z".to_string(),
+                end_at: "2026-12-12T12:15:00Z".to_string(),
+                active_duration_sec: 400,
+                l0_apps: vec![("Code.exe".to_string(), 400)],
+                l0_titles: vec!["main.rs".to_string()],
+                focus_score: 75,
+                stuck_signal: false,
+                frames: vec![sample_frame()],
+                staging_files: vec![f1.clone(), f2.clone()],
+                prev_block_summary: None,
+                recent_vault_docs: vec![],
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert!(matches!(err, AmbraError::Database(_)));
+        assert!(!f1.exists());
+        assert!(!f2.exists());
+        let stats = cache
+            .get_cache_stats(ScreenStorageMode::RingBuffer, 300)
+            .unwrap();
+        assert_eq!(stats.file_count, 0);
+        assert_eq!(stats.bytes_used, 0);
     }
 }

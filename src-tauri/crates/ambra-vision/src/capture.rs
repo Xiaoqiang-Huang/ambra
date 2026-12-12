@@ -348,4 +348,40 @@ mod tests {
         let err = select_target_monitor(&only_virtual, &win).unwrap_err();
         assert!(matches!(err, AmbraError::ScreenCaptureUnavailable(_)));
     }
+
+    #[test]
+    fn filters_mixed_case_gameviewer_and_oray_virtual_displays() {
+        let monitors = vec![
+            MonitorDescriptor {
+                id: "gv".to_string(),
+                name: "gameviewer display".to_string(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                is_primary: true,
+            },
+            MonitorDescriptor {
+                id: "oray".to_string(),
+                name: "ORAYIDDDRIVER".to_string(),
+                x: 1920,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                is_primary: false,
+            },
+            MonitorDescriptor {
+                id: "phys".to_string(),
+                name: "DELL U2723QE".to_string(),
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                is_primary: false,
+            },
+        ];
+        let physical = filter_physical_monitors(&monitors);
+        assert_eq!(physical.len(), 1);
+        assert_eq!(physical[0].id, "phys");
+    }
 }

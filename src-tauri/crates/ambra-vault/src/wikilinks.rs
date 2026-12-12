@@ -594,4 +594,46 @@ Do not parse ![[Attachments/pic.png]] or `[[InlineCode]]`.
         let resolved = resolve_wikilink_target("architecture#Storage", &vault_paths);
         assert_eq!(resolved.as_deref(), Some("Notes/Architecture.md"));
     }
+
+    #[test]
+    fn cjk_nested_folder_rename_preserves_headings_aliases_and_fenced_blocks() {
+        let vault_paths = vec![
+            "项目/设计文档.md".to_string(),
+            "归档/设计文档.md".to_string(),
+            "日记/中文笔记.md".to_string(),
+        ];
+
+        let content = concat!(
+            "---\ntitle: \"[[项目/设计文档]]\"\n---\n",
+            "主链接：[[项目/设计文档#核心架构|架构总览]]\n",
+            "唯一中文链接：[[中文笔记#今日复盘|复盘入口]]\n",
+            "行内代码：`[[项目/设计文档#核心架构|不改]]`\n",
+            "~~~markdown\n[[项目/设计文档#核心架构|波浪线围栏不改]]\n~~~\n",
+            "```md\n[[项目/设计文档]]\n[[中文笔记#今日复盘|反引号围栏不改]]\n```\n"
+        );
+
+        let (r1, c1) = rewrite_wikilinks(
+            content,
+            "项目/设计文档.md",
+            "核心/系统设计/设计文档.md",
+            &vault_paths,
+        );
+        assert_eq!(c1, 1);
+        assert!(r1.contains("title: \"[[项目/设计文档]]\""));
+        assert!(r1.contains("主链接：[[核心/系统设计/设计文档#核心架构|架构总览]]"));
+        assert!(r1.contains("`[[项目/设计文档#核心架构|不改]]`"));
+        assert!(r1.contains("[[项目/设计文档#核心架构|波浪线围栏不改]]"));
+        assert!(r1.contains("```\n") || r1.contains("```md\n[[项目/设计文档]]"));
+
+        // Renaming CJK unique stem into nested folder preserves #heading + |alias
+        let (r2, c2) = rewrite_wikilinks(
+            &r1,
+            "日记/中文笔记.md",
+            "归档/2026/年度复盘笔记.md",
+            &vault_paths,
+        );
+        assert_eq!(c2, 1);
+        assert!(r2.contains("唯一中文链接：[[年度复盘笔记#今日复盘|复盘入口]]"));
+        assert!(r2.contains("[[中文笔记#今日复盘|反引号围栏不改]]"));
+    }
 }
