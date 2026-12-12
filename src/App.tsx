@@ -1,0 +1,460 @@
+import React, { useState } from "react";
+import {
+  Activity,
+  Brain,
+  FileText,
+  Moon,
+  Network,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+  Search,
+  Send,
+  Settings,
+  Sparkles,
+  Sun,
+} from "lucide-react";
+import { formatAmbraError, quickCaptureSave } from "./lib/ipc";
+import type { ScreenSenseStatusDto } from "./lib/types";
+import "./styles/luminous-glass.css";
+
+export type AmbraNavTab =
+  | "editor"
+  | "search"
+  | "memory"
+  | "timeline"
+  | "graph"
+  | "settings";
+
+export type CabinMode = "expanded" | "ribbon" | "collapsed";
+export type AmbraTheme = "light" | "dark";
+export type AppRoute = "main" | "quick-capture";
+
+export interface CenterViewSlotContext {
+  activeTab: AmbraNavTab;
+  setActiveTab: (tab: AmbraNavTab) => void;
+  theme: AmbraTheme;
+  toggleTheme: () => void;
+}
+
+export interface RightCabinSlotContext {
+  cabinMode: CabinMode;
+  setCabinMode: (mode: CabinMode) => void;
+  activeTab: AmbraNavTab;
+  theme: AmbraTheme;
+}
+
+export interface QuickCaptureSlotContext {
+  theme: AmbraTheme;
+}
+
+export interface SettingsSlotContext {
+  theme: AmbraTheme;
+  toggleTheme: () => void;
+}
+
+export interface OnboardingGateContext {
+  completeOnboarding: () => void;
+  theme: AmbraTheme;
+}
+
+export type SlotRenderer<TContext> =
+  | React.ReactNode
+  | ((context: TContext) => React.ReactNode);
+
+export interface AppProps {
+  initialTheme?: AmbraTheme;
+  initialTab?: AmbraNavTab;
+  initialCabinMode?: CabinMode;
+  initialRoute?: AppRoute;
+  onboardingCompleted?: boolean;
+  onCompleteOnboarding?: () => void;
+  screenStatus?: Pick<ScreenSenseStatusDto, "enabled" | "state">;
+  CenterViewSlot?: SlotRenderer<CenterViewSlotContext>;
+  RightCabinSlot?: SlotRenderer<RightCabinSlotContext>;
+  QuickCaptureRoute?: SlotRenderer<QuickCaptureSlotContext>;
+  SettingsSlot?: SlotRenderer<SettingsSlotContext>;
+  OnboardingGate?: SlotRenderer<OnboardingGateContext>;
+}
+
+interface NavItemConfig {
+  id: AmbraNavTab;
+  label: string;
+  icon: React.ReactNode;
+}
+
+const NAV_ITEMS: NavItemConfig[] = [
+  { id: "editor", label: "工作台笔记", icon: <FileText size={16} /> },
+  { id: "search", label: "混合检索", icon: <Search size={16} /> },
+  { id: "memory", label: "五维记忆", icon: <Brain size={16} /> },
+  { id: "timeline", label: "屏幕时间轴", icon: <Activity size={16} /> },
+  { id: "graph", label: "知识图谱", icon: <Network size={16} /> },
+  { id: "settings", label: "系统设置", icon: <Settings size={16} /> },
+];
+
+function resolveSlot<T>(
+  slot: SlotRenderer<T> | undefined,
+  context: T,
+): React.ReactNode | null {
+  if (slot === undefined || slot === null) {
+    return null;
+  }
+  if (typeof slot === "function") {
+    return slot(context);
+  }
+  return slot;
+}
+
+export function detectAppRoute(
+  search = typeof window !== "undefined" ? window.location.search : "",
+  hash = typeof window !== "undefined" ? window.location.hash : "",
+): AppRoute {
+  const params = new URLSearchParams(search);
+  if (params.get("window") === "quick-capture") {
+    return "quick-capture";
+  }
+  if (hash === "#/quick-capture" || hash.startsWith("#/quick-capture?")) {
+    return "quick-capture";
+  }
+  return "main";
+}
+
+function DefaultQuickCaptureCapsule({ theme }: { theme: AmbraTheme }) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    const trimmed = text.trim();
+    if (!trimmed || saving) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const receipt = await quickCaptureSave(trimmed);
+      setText("");
+      setFeedback(`已存入 ${receipt.path}`);
+    } catch (err) {
+      setFeedback(formatAmbraError(err).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="ambra-quick-capture-shell"
+      data-theme={theme}
+      data-testid="quick-capture-view"
+    >
+      <div className="ambra-quick-capture-card">
+        <div className="ambra-quick-capture-head">
+          <span>Ambra 闪念胶囊</span>
+          <span>Ctrl+Enter 保存</span>
+        </div>
+        <textarea
+          className="ambra-quick-capture-input"
+          placeholder="记录此刻想法，直写本地 Vault 收件箱..."
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void handleSave();
+            }
+          }}
+        />
+        <div className="ambra-quick-capture-actions">
+          <span className="ambra-muted-copy" data-testid="quick-capture-feedback">
+            {feedback ?? "本地优先 · 零上传"}
+          </span>
+          <button
+            type="button"
+            className="ambra-primary-btn"
+            disabled={saving || text.trim().length === 0}
+            onClick={() => void handleSave()}
+          >
+            <Send size={14} />
+            <span>{saving ? "保存中..." : "保存闪念"}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function App({
+  initialTheme = "light",
+  initialTab = "editor",
+  initialCabinMode = "expanded",
+  initialRoute,
+  onboardingCompleted: initialOnboardingCompleted = true,
+  onCompleteOnboarding,
+  screenStatus = { enabled: false, state: "off" },
+  CenterViewSlot,
+  RightCabinSlot,
+  QuickCaptureRoute,
+  SettingsSlot,
+  OnboardingGate,
+}: AppProps) {
+  const [theme, setTheme] = useState<AmbraTheme>(initialTheme);
+  const [activeTab, setActiveTab] = useState<AmbraNavTab>(initialTab);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [cabinMode, setCabinMode] = useState<CabinMode>(initialCabinMode);
+  const [onboardingDone, setOnboardingDone] = useState(
+    initialOnboardingCompleted,
+  );
+
+  const route = initialRoute ?? detectAppRoute();
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+  };
+
+  if (route === "quick-capture") {
+    const customQuickCapture = resolveSlot(QuickCaptureRoute, { theme });
+    return (
+      customQuickCapture ?? <DefaultQuickCaptureCapsule theme={theme} />
+    );
+  }
+
+  if (!onboardingDone && OnboardingGate) {
+    return (
+      <div
+        className="ambra-workbench"
+        data-theme={theme}
+        data-testid="onboarding-gate-host"
+      >
+        {resolveSlot(OnboardingGate, {
+          theme,
+          completeOnboarding: () => {
+            setOnboardingDone(true);
+            onCompleteOnboarding?.();
+          },
+        })}
+      </div>
+    );
+  }
+
+  const activeNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
+  const screenLabel = screenStatus.enabled
+    ? `屏幕感知 · ${screenStatus.state}`
+    : "屏幕感知已关闭";
+
+  const renderCenterStage = () => {
+    if (activeTab === "settings") {
+      const customSettings = resolveSlot(SettingsSlot, { theme, toggleTheme });
+      if (customSettings !== null) {
+        return customSettings;
+      }
+    }
+
+    const customCenter = resolveSlot(CenterViewSlot, {
+      activeTab,
+      setActiveTab,
+      theme,
+      toggleTheme,
+    });
+    if (customCenter !== null) {
+      return customCenter;
+    }
+
+    return (
+      <article className="ambra-gallery-paper" data-testid="default-center-paper">
+        <div className="ambra-chip is-purple">Ambra Luminous Glass · v0.1.0</div>
+        <h1 className="ambra-paper-title">{activeNav.label}</h1>
+        <p className="ambra-muted-copy">
+          本地优先工作区已就绪。当前主题：{theme === "light" ? "Light Nebula" : "Dark Obsidian"}。
+        </p>
+      </article>
+    );
+  };
+
+  const customCabin = resolveSlot(RightCabinSlot, {
+    cabinMode,
+    setCabinMode,
+    activeTab,
+    theme,
+  });
+
+  return (
+    <div
+      className="ambra-workbench"
+      data-theme={theme}
+      data-left-collapsed={leftCollapsed ? "true" : "false"}
+      data-cabin-mode={cabinMode}
+      data-testid="ambra-workbench"
+    >
+      {/* Left Wing */}
+      <aside
+        className="ambra-left-wing"
+        data-collapsed={leftCollapsed ? "true" : "false"}
+        aria-label="主导航侧边栏"
+      >
+        <div className="ambra-left-header">
+          <div className="ambra-brand">
+            <span className="ambra-brand-mark" aria-hidden="true">
+              A
+            </span>
+            <span className="ambra-brand-name">Ambra 琥珀</span>
+          </div>
+          <button
+            type="button"
+            className="ambra-icon-btn"
+            aria-label={leftCollapsed ? "展开侧边栏" : "折叠侧边栏"}
+            onClick={() => setLeftCollapsed((v) => !v)}
+          >
+            {leftCollapsed ? (
+              <PanelLeftOpen size={16} />
+            ) : (
+              <PanelLeftClose size={16} />
+            )}
+          </button>
+        </div>
+
+        <nav className="ambra-nav" aria-label="工作区视图切换">
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`ambra-nav-item${activeTab === item.id ? " is-active" : ""}`}
+              aria-current={activeTab === item.id ? "page" : undefined}
+              onClick={() => setActiveTab(item.id)}
+            >
+              {item.icon}
+              <span className="ambra-nav-label">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="ambra-left-footer">
+          <div className="ambra-status-row">
+            <button
+              type="button"
+              className="ambra-status-pill"
+              title={screenLabel}
+              onClick={() => setActiveTab("timeline")}
+            >
+              <span
+                className={`ambra-status-dot is-${screenStatus.state}`}
+                aria-hidden="true"
+              />
+              <span className="ambra-status-text">{screenLabel}</span>
+            </button>
+            <button
+              type="button"
+              className="ambra-icon-btn"
+              aria-label="切换明暗主题"
+              title={theme === "light" ? "切换到暗色主题" : "切换到亮色主题"}
+              onClick={toggleTheme}
+            >
+              {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Center Stage */}
+      <main className="ambra-center-stage" aria-label="主工作舞台">
+        <header className="ambra-topbar">
+          <div className="ambra-topbar-left">
+            <span className="ambra-topbar-breadcrumb">
+              Ambra / {activeNav.label}
+            </span>
+          </div>
+          <div className="ambra-topbar-right">
+            {cabinMode === "collapsed" && (
+              <button
+                type="button"
+                className="ambra-icon-btn"
+                aria-label="展开陪伴舱"
+                onClick={() => setCabinMode("expanded")}
+              >
+                <PanelRightOpen size={16} />
+              </button>
+            )}
+          </div>
+        </header>
+        <div className="ambra-center-scroll">{renderCenterStage()}</div>
+      </main>
+
+      {/* Right Companion Cabin */}
+      <aside
+        className="ambra-right-cabin"
+        data-cabin-mode={cabinMode}
+        aria-label="右侧陪伴舱"
+      >
+        {cabinMode === "ribbon" ? (
+          <div className="ambra-cabin-ribbon">
+            <span className="ambra-orb is-size-sm" aria-hidden="true">
+              <span className="ambra-orb-core" />
+              <span className="ambra-orb-specular" />
+            </span>
+            <button
+              type="button"
+              className="ambra-cabin-title"
+              onClick={() => setCabinMode("expanded")}
+            >
+              陪伴舱已收起 · 点击展开
+            </button>
+            <button
+              type="button"
+              className="ambra-icon-btn"
+              aria-label="关闭陪伴浮标"
+              onClick={() => setCabinMode("collapsed")}
+            >
+              <PanelRightClose size={15} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="ambra-cabin-header">
+              <div className="ambra-cabin-header-actions">
+                <span className="ambra-chip">
+                  <Sparkles size={12} />
+                  <span>数字分身舱</span>
+                </span>
+                <div>
+                  <button
+                    type="button"
+                    className="ambra-icon-btn"
+                    aria-label="收起为呼吸球"
+                    title="收起为呼吸球"
+                    onClick={() => setCabinMode("ribbon")}
+                  >
+                    <Sparkles size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="ambra-icon-btn"
+                    aria-label="折叠陪伴舱"
+                    title="折叠陪伴舱"
+                    onClick={() => setCabinMode("collapsed")}
+                  >
+                    <PanelRightClose size={15} />
+                  </button>
+                </div>
+              </div>
+              <div className="ambra-orb is-size-lg" aria-hidden="true">
+                <span className="ambra-orb-core" />
+                <span className="ambra-orb-specular" />
+              </div>
+            </div>
+            <div className="ambra-cabin-body">
+              {customCabin ?? (
+                <div
+                  className="ambra-cabin-card"
+                  data-testid="default-right-cabin"
+                >
+                  陪伴状态待命中。支持伴侣对话、4 角色内在议会圆桌与主动关怀脉冲。
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+export default App;
