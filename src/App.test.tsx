@@ -1,10 +1,19 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App, detectAppRoute } from "./App";
+import { useEditorStore } from "./stores/editorStore";
+import { useSettingsStore } from "./stores/settingsStore";
+import { useVaultStore } from "./stores/vaultStore";
 
 const mockInvoke = vi.fn();
+const mockListen = vi.fn();
+
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (...args: unknown[]) => mockListen(...args),
 }));
 
 describe("detectAppRoute", () => {
@@ -21,16 +30,23 @@ describe("detectAppRoute", () => {
 describe("App 3-pane Luminous Glass shell", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
+    mockListen.mockReset();
+    useVaultStore.getState().reset();
+    useEditorStore.getState().reset();
+    useSettingsStore.getState().reset();
   });
 
-  it("renders 3-pane layout, toggles theme, left wing, and right cabin", () => {
+  it("renders 3-pane layout with wired M1 views, toggles theme, left wing, and right cabin", async () => {
+    mockInvoke.mockResolvedValue({ nodes: [], edges: [] });
+
     render(<App />);
 
     const workbench = screen.getByTestId("ambra-workbench");
     expect(workbench).toHaveAttribute("data-theme", "light");
     expect(workbench).toHaveAttribute("data-left-collapsed", "false");
     expect(workbench).toHaveAttribute("data-cabin-mode", "expanded");
-    expect(screen.getByTestId("default-center-paper")).toBeInTheDocument();
+    expect(screen.getByTestId("vault-workbench")).toBeInTheDocument();
+    expect(screen.getByTestId("vault-file-tree")).toBeInTheDocument();
     expect(screen.getByTestId("default-right-cabin")).toBeInTheDocument();
 
     // Theme toggle -> dark -> light
@@ -56,9 +72,23 @@ describe("App 3-pane Luminous Glass shell", () => {
     expect(workbench).toHaveAttribute("data-cabin-mode", "collapsed");
     fireEvent.click(screen.getByRole("button", { name: "展开陪伴舱" }));
     expect(workbench).toHaveAttribute("data-cabin-mode", "expanded");
+
+    // Global shortcuts: Ctrl+O opens QuickSwitcher, Ctrl+Shift+F switches to search
+    fireEvent.keyDown(window, { key: "o", ctrlKey: true });
+    expect(screen.getByTestId("quick-switcher")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(screen.getByTestId("global-search")).toBeInTheDocument();
+
+    // Graph view tab
+    fireEvent.click(screen.getByRole("button", { name: "知识图谱" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("graph-view")).toBeInTheDocument();
+    });
   });
 
-  it("switches center tabs and responds to screen-sense status pill", () => {
+  it("switches center tabs including M2/M4 placeholders and responds to screen-sense status pill", () => {
     render(
       <App
         screenStatus={{ enabled: true, state: "active" }}
@@ -69,9 +99,17 @@ describe("App 3-pane Luminous Glass shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "五维记忆" }));
     expect(screen.getByText("Ambra / 五维记忆")).toBeInTheDocument();
+    expect(screen.getByTestId("default-center-paper")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /屏幕感知 · active/ }));
     expect(screen.getByText("Ambra / 屏幕时间轴")).toBeInTheDocument();
+    expect(screen.getByTestId("default-center-paper")).toBeInTheDocument();
+  });
+
+  it("renders OnboardingWizard by default when onboardingCompleted is false", () => {
+    render(<App onboardingCompleted={false} />);
+    expect(screen.getByTestId("onboarding-gate-host")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-wizard")).toBeInTheDocument();
   });
 
   it("supports extension slots (CenterViewSlot, RightCabinSlot, SettingsSlot, OnboardingGate)", () => {
@@ -159,5 +197,91 @@ describe("App 3-pane Luminous Glass shell", () => {
         "No active vault",
       );
     });
+  });
+
+  it("bootstraps settings, vault, and watcher events when autoBootstrap is enabled", async () => {
+    const unlisten = vi.fn();
+    mockListen.mockResolvedValue(unlisten);
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "settings_get") {
+        return {
+          vaultPath: "D:/BootVault",
+          recentVaults: [],
+          theme: "dark",
+          language: "zh-CN",
+          onboardingCompleted: true,
+          launchOnStartup: false,
+          minimizeToTrayOnClose: true,
+          globalCaptureShortcut: "Ctrl+Shift+Space",
+          aiSlots: {
+            chat: { provider: "disabled", baseUrl: "", model: "", enabled: false },
+            background: { provider: "disabled", baseUrl: "", model: "", enabled: false },
+            vision: { provider: "disabled", baseUrl: "", model: "", enabled: false },
+            embedding: { provider: "disabled", baseUrl: "", model: "", enabled: false },
+          },
+          companion: {
+            relationMode: "twin",
+            inputDebounceMs: 1500,
+            quietHoursStart: "23:30",
+            quietHoursEnd: "08:00",
+            proactiveCooldownMinutes: 240,
+            proactiveDailyLimit: 2,
+            proactiveNotificationsEnabled: true,
+            nightRuminationHour: 23,
+          },
+          screenSense: {
+            enabled: false,
+            consentVersion: null,
+            storageMode: "burn-after-analysis",
+            ringMaxMb: 300,
+            retentionHours: 48,
+            pollIntervalSec: 4,
+            afkThresholdSec: 120,
+            batchIntervalMin: 15,
+            dailyVlmBudget: 40,
+            processBlacklist: [],
+            titleBlacklistRegex: [],
+          },
+          budgets: {
+            dailyProactiveLimit: 6,
+            dailyRuminationLimit: 4,
+            dailyEmbeddingLimit: 5000,
+          },
+          browserBridge: { enabled: true, port: 27183 },
+          memory: {
+            selfOverviewExportEnabled: false,
+            selfOverviewPath: "Ambra/Self-Overview.md",
+          },
+        };
+      }
+      if (cmd === "vault_open_or_create") {
+        return {
+          vaultId: "boot",
+          rootPath: "D:/BootVault",
+          name: "BootVault",
+          docCount: 0,
+        };
+      }
+      if (cmd === "vault_get_tree") return [];
+      return null;
+    });
+
+    const { unmount } = render(<App autoBootstrap />);
+    await waitFor(() => {
+      expect(screen.getByTestId("ambra-workbench")).toHaveAttribute(
+        "data-theme",
+        "dark",
+      );
+    });
+    expect(mockInvoke).toHaveBeenCalledWith("vault_open_or_create", {
+      path: "D:/BootVault",
+      createIfMissing: false,
+    });
+    expect(mockListen).toHaveBeenCalledWith(
+      "vault:index-updated",
+      expect.any(Function),
+    );
+    unmount();
+    expect(unlisten).toHaveBeenCalledTimes(1);
   });
 });

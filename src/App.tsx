@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Activity,
   Brain,
@@ -15,8 +15,20 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
+import { ToastContainer } from "./components";
+import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
+import { ModelSlotsPanel } from "./features/settings/ModelSlotsPanel";
+import {
+  FileTree,
+  GlobalSearch,
+  GraphView,
+  QuickSwitcher,
+  VaultWorkbench,
+} from "./features/vault";
 import { formatAmbraError, quickCaptureSave } from "./lib/ipc";
 import type { ScreenSenseStatusDto } from "./lib/types";
+import { useSettingsStore } from "./stores/settingsStore";
+import { useVaultStore } from "./stores/vaultStore";
 import "./styles/luminous-glass.css";
 
 export type AmbraNavTab =
@@ -70,6 +82,7 @@ export interface AppProps {
   initialRoute?: AppRoute;
   onboardingCompleted?: boolean;
   onCompleteOnboarding?: () => void;
+  autoBootstrap?: boolean;
   screenStatus?: Pick<ScreenSenseStatusDto, "enabled" | "state">;
   CenterViewSlot?: SlotRenderer<CenterViewSlotContext>;
   RightCabinSlot?: SlotRenderer<RightCabinSlotContext>;
@@ -188,8 +201,9 @@ export function App({
   initialTab = "editor",
   initialCabinMode = "expanded",
   initialRoute,
-  onboardingCompleted: initialOnboardingCompleted = true,
+  onboardingCompleted: initialOnboardingCompleted,
   onCompleteOnboarding,
+  autoBootstrap = false,
   screenStatus = { enabled: false, state: "off" },
   CenterViewSlot,
   RightCabinSlot,
@@ -201,11 +215,75 @@ export function App({
   const [activeTab, setActiveTab] = useState<AmbraNavTab>(initialTab);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [cabinMode, setCabinMode] = useState<CabinMode>(initialCabinMode);
-  const [onboardingDone, setOnboardingDone] = useState(
-    initialOnboardingCompleted,
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(
+    initialOnboardingCompleted ?? true,
   );
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
 
   const route = initialRoute ?? detectAppRoute();
+
+  useEffect(() => {
+    if (!autoBootstrap || route === "quick-capture") {
+      return;
+    }
+
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    const bootstrap = async () => {
+      const cfg = await useSettingsStore.getState().loadSettings();
+      if (!cancelled && cfg) {
+        if (initialOnboardingCompleted === undefined) {
+          setOnboardingDone(cfg.onboardingCompleted);
+        }
+        if (cfg.theme === "light" || cfg.theme === "dark") {
+          setTheme(cfg.theme);
+        }
+        if (cfg.vaultPath) {
+          await useVaultStore
+            .getState()
+            .openOrCreateVault(cfg.vaultPath, false);
+        }
+      }
+
+      const stop = await useVaultStore.getState().subscribeWatcherEvents();
+      if (cancelled) {
+        stop();
+      } else {
+        unlisten = stop;
+      }
+    };
+
+    void bootstrap();
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [autoBootstrap, initialOnboardingCompleted, route]);
+
+  useEffect(() => {
+    if (route === "quick-capture") return;
+
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      const hasMod = e.ctrlKey || e.metaKey;
+      if (!hasMod) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "o" && !e.shiftKey) {
+        e.preventDefault();
+        setQuickSwitcherOpen(true);
+        return;
+      }
+      if (key === "f" && e.shiftKey) {
+        e.preventDefault();
+        setActiveTab("search");
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalShortcuts);
+    return () => window.removeEventListener("keydown", handleGlobalShortcuts);
+  }, [route]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -218,20 +296,25 @@ export function App({
     );
   }
 
-  if (!onboardingDone && OnboardingGate) {
+  if (!onboardingDone) {
+    const completeOnboarding = () => {
+      setOnboardingDone(true);
+      onCompleteOnboarding?.();
+    };
+    const customOnboarding = resolveSlot(OnboardingGate, {
+      theme,
+      completeOnboarding,
+    });
     return (
       <div
         className="ambra-workbench"
         data-theme={theme}
         data-testid="onboarding-gate-host"
       >
-        {resolveSlot(OnboardingGate, {
-          theme,
-          completeOnboarding: () => {
-            setOnboardingDone(true);
-            onCompleteOnboarding?.();
-          },
-        })}
+        {customOnboarding ?? (
+          <OnboardingWizard theme={theme} onComplete={completeOnboarding} />
+        )}
+        <ToastContainer />
       </div>
     );
   }
@@ -247,6 +330,12 @@ export function App({
       if (customSettings !== null) {
         return customSettings;
       }
+      return (
+        <ModelSlotsPanel
+          theme={theme}
+          onThemeChange={(nextTheme) => setTheme(nextTheme)}
+        />
+      );
     }
 
     const customCenter = resolveSlot(CenterViewSlot, {
@@ -257,6 +346,23 @@ export function App({
     });
     if (customCenter !== null) {
       return customCenter;
+    }
+
+    if (activeTab === "editor") {
+      return (
+        <VaultWorkbench
+          theme={theme}
+          onOpenQuickSwitcher={() => setQuickSwitcherOpen(true)}
+        />
+      );
+    }
+
+    if (activeTab === "search") {
+      return <GlobalSearch onOpenNote={() => setActiveTab("editor")} />;
+    }
+
+    if (activeTab === "graph") {
+      return <GraphView onOpenNote={() => setActiveTab("editor")} />;
     }
 
     return (
@@ -327,6 +433,12 @@ export function App({
           ))}
         </nav>
 
+        {!leftCollapsed && activeTab === "editor" && (
+          <div className="ambra-left-tree-host">
+            <FileTree onSelectNote={() => setActiveTab("editor")} />
+          </div>
+        )}
+
         <div className="ambra-left-footer">
           <div className="ambra-status-row">
             <button
@@ -363,6 +475,15 @@ export function App({
             </span>
           </div>
           <div className="ambra-topbar-right">
+            <button
+              type="button"
+              className="ambra-topbar-shortcut"
+              aria-label="快速切换笔记"
+              onClick={() => setQuickSwitcherOpen(true)}
+            >
+              <Search size={13} />
+              <span>Ctrl+O</span>
+            </button>
             {cabinMode === "collapsed" && (
               <button
                 type="button"
@@ -453,6 +574,13 @@ export function App({
           </>
         )}
       </aside>
+
+      <QuickSwitcher
+        open={quickSwitcherOpen}
+        onClose={() => setQuickSwitcherOpen(false)}
+        onOpenNote={() => setActiveTab("editor")}
+      />
+      <ToastContainer />
     </div>
   );
 }
