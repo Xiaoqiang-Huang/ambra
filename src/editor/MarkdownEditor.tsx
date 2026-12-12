@@ -23,12 +23,18 @@ function defaultBodyCursorAnchor(rawContent: string): number {
 
 const ExternalSyncAnnotation = Annotation.define<boolean>();
 
+export interface EditorJumpRequest {
+  line: number;
+  nonce: number;
+}
+
 export interface MarkdownEditorProps {
   docPath: string;
   content: string;
   viewMode?: EditorViewMode;
   theme?: "light" | "dark";
   allNotePaths?: string[];
+  jumpToLine?: EditorJumpRequest | null;
   onChange?: (content: string) => void;
   onSave?: (content: string) => void | Promise<unknown>;
   onOpenWikilink?: (target: string) => void;
@@ -125,6 +131,7 @@ function renderInlineMarkdown(
 interface ReadingModeViewProps {
   content: string;
   allNotePaths: string[];
+  jumpToLine?: EditorJumpRequest | null;
   onOpenWikilink?: (target: string) => void;
   onChange?: (content: string) => void;
 }
@@ -132,9 +139,22 @@ interface ReadingModeViewProps {
 const ReadingModeView: React.FC<ReadingModeViewProps> = ({
   content,
   allNotePaths,
+  jumpToLine,
   onOpenWikilink,
   onChange,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!jumpToLine || !containerRef.current) return;
+    const el = containerRef.current.querySelector<HTMLElement>(
+      `[data-source-line="${jumpToLine.line}"]`,
+    );
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [jumpToLine]);
+
   const renderedBlocks = useMemo(() => {
     const lines = content.split(/\r?\n/);
     const elements: React.ReactNode[] = [];
@@ -206,12 +226,13 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
           onOpenWikilink,
         );
         const key = `h_${i}`;
-        if (level === 1) elements.push(<h1 key={key}>{inner}</h1>);
-        else if (level === 2) elements.push(<h2 key={key}>{inner}</h2>);
-        else if (level === 3) elements.push(<h3 key={key}>{inner}</h3>);
-        else if (level === 4) elements.push(<h4 key={key}>{inner}</h4>);
-        else if (level === 5) elements.push(<h5 key={key}>{inner}</h5>);
-        else elements.push(<h6 key={key}>{inner}</h6>);
+        const lineNo = i + 1;
+        if (level === 1) elements.push(<h1 key={key} data-source-line={lineNo}>{inner}</h1>);
+        else if (level === 2) elements.push(<h2 key={key} data-source-line={lineNo}>{inner}</h2>);
+        else if (level === 3) elements.push(<h3 key={key} data-source-line={lineNo}>{inner}</h3>);
+        else if (level === 4) elements.push(<h4 key={key} data-source-line={lineNo}>{inner}</h4>);
+        else if (level === 5) elements.push(<h5 key={key} data-source-line={lineNo}>{inner}</h5>);
+        else elements.push(<h6 key={key} data-source-line={lineNo}>{inner}</h6>);
         i += 1;
         continue;
       }
@@ -272,6 +293,7 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className="ambra-reading-view"
       data-testid="ambra-reading-view"
       aria-label="阅读模式预览"
@@ -287,6 +309,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   viewMode = "live-preview",
   theme = "light",
   allNotePaths = [],
+  jumpToLine = null,
   onChange,
   onSave,
   onOpenWikilink,
@@ -446,6 +469,28 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     });
   }, [viewMode, theme, readOnly, allNotePaths]);
 
+  // Execute Outline heading jump requests inside CodeMirror 6
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!jumpToLine || !view || viewMode === "reading") return;
+    const clampedLine = Math.max(
+      1,
+      Math.min(jumpToLine.line, view.state.doc.lines),
+    );
+    const lineObj = view.state.doc.line(clampedLine);
+    const supportsRangeRects =
+      typeof document !== "undefined" &&
+      typeof document.createRange === "function" &&
+      typeof document.createRange().getClientRects === "function";
+    view.dispatch({
+      selection: { anchor: lineObj.from },
+      ...(supportsRangeRects
+        ? { effects: EditorView.scrollIntoView(lineObj.from, { y: "center" }) }
+        : {}),
+    });
+    view.focus();
+  }, [jumpToLine, viewMode]);
+
   return (
     <div
       className={`ambra-editor-shell ${className}`.trim()}
@@ -457,6 +502,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         <ReadingModeView
           content={content}
           allNotePaths={allNotePaths}
+          jumpToLine={jumpToLine}
           onOpenWikilink={onOpenWikilink}
           onChange={onChange}
         />

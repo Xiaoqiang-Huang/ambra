@@ -4,9 +4,13 @@ import { useEditorStore } from "../../stores/editorStore";
 
 export interface BacklinksPanelProps {
   onOpenNote?: (path: string) => void;
+  onSearchTag?: (tag: string) => void;
 }
 
-export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({ onOpenNote }) => {
+export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({
+  onOpenNote,
+  onSearchTag,
+}) => {
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const docsByPath = useEditorStore((s) => s.docsByPath);
   const openDoc = useEditorStore((s) => s.openDoc);
@@ -51,11 +55,23 @@ export const BacklinksPanel: React.FC<BacklinksPanelProps> = ({ onOpenNote }) =>
           <p className="ambra-inspector-empty">暂无标签</p>
         ) : (
           <div className="ambra-tag-list">
-            {doc.tags.map((tag) => (
-              <span key={tag} className="ambra-chip">
-                #{tag}
-              </span>
-            ))}
+            {doc.tags.map((tag) =>
+              onSearchTag ? (
+                <button
+                  key={tag}
+                  type="button"
+                  className="ambra-chip is-interactive"
+                  title={`在混合检索中查找 #${tag}`}
+                  onClick={() => onSearchTag(tag)}
+                >
+                  #{tag}
+                </button>
+              ) : (
+                <span key={tag} className="ambra-chip">
+                  #{tag}
+                </span>
+              ),
+            )}
           </div>
         )}
       </div>
