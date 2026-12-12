@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { GitBranch, Pin, Search, ShieldAlert, Trash2 } from "lucide-react";
+import { FileText, GitBranch, Pin, Search, ShieldAlert, Trash2 } from "lucide-react";
 import { Button, GlassCard, toast } from "../../components";
 import type { PersonaMemoryDto } from "../../lib/types";
+import { useEditorStore } from "../../stores/editorStore";
 import {
   type DimensionFilter,
   type RoleFilter,
@@ -20,10 +21,12 @@ import {
 
 export interface MemoryAtlasProps {
   onInspectEvolution: (memory: PersonaMemoryDto) => void;
+  onOpenSourceNote?: (docPath: string) => void;
 }
 
 export const MemoryAtlas: React.FC<MemoryAtlasProps> = ({
   onInspectEvolution,
+  onOpenSourceNote,
 }) => {
   const memories = useMemoryStore((s) => s.memories);
   const selectedDimension = useMemoryStore((s) => s.selectedDimension);
@@ -299,11 +302,27 @@ export const MemoryAtlas: React.FC<MemoryAtlasProps> = ({
                         #{tag}
                       </span>
                     ))}
-                    {memory.sourceRefs.map((src) => (
-                      <span key={src} className="ambra-memory-source">
-                        来源：{src}
-                      </span>
-                    ))}
+                    {memory.sourceRefs.map((src) =>
+                      src.toLowerCase().endsWith(".md") ? (
+                        <button
+                          key={src}
+                          type="button"
+                          className="ambra-citation-pill"
+                          title={`打开来源笔记：${src}`}
+                          onClick={() => {
+                            void useEditorStore.getState().openDoc(src);
+                            onOpenSourceNote?.(src);
+                          }}
+                        >
+                          <FileText size={11} />
+                          <span>来源：{src}</span>
+                        </button>
+                      ) : (
+                        <span key={src} className="ambra-memory-source">
+                          来源：{src}
+                        </span>
+                      ),
+                    )}
                   </div>
                 )}
 

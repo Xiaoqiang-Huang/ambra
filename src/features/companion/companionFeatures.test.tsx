@@ -864,4 +864,55 @@ describe("Companion M3 UI components", () => {
     expect(sendCalls).toHaveLength(1);
     useSettingsStore.getState().reset();
   });
+
+  it("ignores IME composition Enter key, fills starter prompts, and triggers cross-tab citation navigation", async () => {
+    useCompanionStore.setState({
+      sessions: [makeSession("s_ime")],
+      activeSessionId: "s_ime",
+      messagesBySession: { s_ime: [] },
+      companionState: makeState(),
+    });
+    mockInvoke.mockResolvedValue({ turnId: "t_ime" });
+
+    const onNavigateToEditor = vi.fn();
+    render(
+      <ChatCabin autoInit={false} onNavigateToEditor={onNavigateToEditor} />,
+    );
+
+    // Click conversation starter capsule -> fills draft and selects mode
+    fireEvent.click(
+      screen.getByRole("button", { name: "开启四角色议会圆桌" }),
+    );
+    const textarea = screen.getByLabelText("向 Ambra 发送消息");
+    expect((textarea as HTMLTextAreaElement).value).toContain("四角色内在议会");
+
+    // Pressing Enter during IME composition (keyCode 229) must NOT send
+    fireEvent.keyDown(textarea, { key: "Enter", keyCode: 229 });
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      "chat_send_message",
+      expect.anything(),
+    );
+
+    // Clicking a citation navigates center stage back to editor
+    act(() => {
+      useCompanionStore.setState({
+        messagesBySession: {
+          s_ime: [
+            {
+              id: "m_cit",
+              sessionId: "s_ime",
+              role: "assistant",
+              bubbles: ["参见这篇设计"],
+              innerThought: null,
+              citations: ["Notes/Spec.md"],
+              origin: "dialogue",
+              createdAt: "2026-12-12T06:00:00Z",
+            },
+          ],
+        },
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Notes\/Spec\.md/ }));
+    expect(onNavigateToEditor).toHaveBeenCalledWith("Notes/Spec.md");
+  });
 });

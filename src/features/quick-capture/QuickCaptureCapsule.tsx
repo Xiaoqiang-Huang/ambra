@@ -277,6 +277,9 @@ export const QuickCaptureCapsule: React.FC<QuickCaptureCapsuleProps> = ({
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                  return;
+                }
                 if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
                   e.preventDefault();
                   handleAddCustomTag();

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Check, ShieldBan, Sparkles } from "lucide-react";
+import { Check, FileText, ShieldBan, Sparkles } from "lucide-react";
 import { Button, GlassCard, toast } from "../../components";
 import type {
   CandidateEdits,
@@ -7,6 +7,7 @@ import type {
   MemoryRole,
   PersonaDimension,
 } from "../../lib/types";
+import { useEditorStore } from "../../stores/editorStore";
 import { useMemoryStore } from "../../stores/memoryStore";
 import {
   HORIZON_LABEL_MAP,
@@ -21,7 +22,13 @@ interface CandidateDraft {
   memoryRole: MemoryRole;
 }
 
-export const CandidateReviewQueue: React.FC = () => {
+export interface CandidateReviewQueueProps {
+  onOpenSourceNote?: (docPath: string) => void;
+}
+
+export const CandidateReviewQueue: React.FC<CandidateReviewQueueProps> = ({
+  onOpenSourceNote,
+}) => {
   const candidates = useMemoryStore((s) => s.candidates);
   const promoteCandidate = useMemoryStore((s) => s.promoteCandidate);
   const rejectCandidate = useMemoryStore((s) => s.rejectCandidate);
@@ -159,10 +166,26 @@ export const CandidateReviewQueue: React.FC = () => {
                 <span className="ambra-horizon-pill">
                   {HORIZON_LABEL_MAP[candidate.horizon]}
                 </span>
-                {candidate.sourceRefs.length > 0 && (
-                  <span className="ambra-memory-source">
-                    来源：{candidate.sourceRefs.join(", ")}
-                  </span>
+                {candidate.sourceRefs.map((src) =>
+                  src.toLowerCase().endsWith(".md") ? (
+                    <button
+                      key={src}
+                      type="button"
+                      className="ambra-citation-pill"
+                      title={`打开来源笔记：${src}`}
+                      onClick={() => {
+                        void useEditorStore.getState().openDoc(src);
+                        onOpenSourceNote?.(src);
+                      }}
+                    >
+                      <FileText size={11} />
+                      <span>来源：{src}</span>
+                    </button>
+                  ) : (
+                    <span key={src} className="ambra-memory-source">
+                      来源：{src}
+                    </span>
+                  ),
                 )}
               </div>
 
