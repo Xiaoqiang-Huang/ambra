@@ -136,17 +136,62 @@ pub async fn embed_pending_memories_batch(
     Ok(count)
 }
 
-/// Executes hybrid memory recall (vector KNN + FTS5 BM25 + RRF + ACT-R + boundary boost),
-/// gracefully degrading to FTS5 when embedding is disabled or unavailable, handling
-/// dimension mismatches & pending memory embeddings, detecting historical intent,
-/// and incrementing recall stats via `DbWriteActor`.
-pub async fn recall_hybrid_with_client(
+/// Computes a single query embedding (if embedding slot is enabled), ensures vector tables
+/// match the model dimension, and embeds pending memories — returning the reusable vector
+/// so callers (memory recall, vault search, screen search) avoid duplicate embedding calls.
+pub async fn embed_query_and_sync_memories(
     db: &DbHandle,
     ai: Option<(&dyn AiClient, &AiSlotConfig, Option<&str>)>,
     query: &str,
+    daily_embedding_limit: Option<u32>,
+) -> Result<Option<Vec<f32>>, AmbraError> {
+    if query.trim().is_empty() {
+        return Ok(None);
+    }
+    let Some((client, slot, api_key)) = ai else {
+        return Ok(None);
+    };
+    if !slot_is_usable(slot) {
+        return Ok(None);
+    }
+    if let Ok(mut vecs) = client.embed(slot, api_key, vec![query.to_string()]).await {
+        if let Some(q_vec) = vecs.pop().filter(|v| !v.is_empty()) {
+            let dim = q_vec.len();
+            let rebuilt = db.ensure_vector_tables(dim, &slot.model).await?;
+            let max_batches = if rebuilt {
+                MAX_REBUILD_EMBEDDING_BATCHES
+            } else {
+                1
+            };
+            for _ in 0..max_batches {
+                match embed_pending_memories_batch(
+                    db,
+                    client,
+                    slot,
+                    api_key,
+                    DEFAULT_MEMORY_EMBEDDING_BATCH_SIZE,
+                    daily_embedding_limit,
+                )
+                .await
+                {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            return Ok(Some(q_vec));
+        }
+    }
+    Ok(None)
+}
+
+/// Executes hybrid memory recall using an already-computed optional query embedding vector
+/// (reused across memory, vault, and screen search in the same turn).
+pub async fn recall_hybrid_with_vector(
+    db: &DbHandle,
+    query: &str,
+    query_embedding: Option<Vec<f32>>,
     limit: usize,
     include_historical_override: Option<bool>,
-    daily_embedding_limit: Option<u32>,
 ) -> Result<Vec<RecalledMemory>, AmbraError> {
     if limit == 0 || query.trim().is_empty() {
         return Ok(Vec::new());
@@ -154,39 +199,6 @@ pub async fn recall_hybrid_with_client(
 
     let include_historical =
         include_historical_override.unwrap_or_else(|| has_historical_intent(query));
-
-    let mut query_embedding: Option<Vec<f32>> = None;
-    if let Some((client, slot, api_key)) = ai {
-        if slot_is_usable(slot) {
-            if let Ok(mut vecs) = client.embed(slot, api_key, vec![query.to_string()]).await {
-                if let Some(q_vec) = vecs.pop().filter(|v| !v.is_empty()) {
-                    let dim = q_vec.len();
-                    let rebuilt = db.ensure_vector_tables(dim, &slot.model).await?;
-                    let max_batches = if rebuilt {
-                        MAX_REBUILD_EMBEDDING_BATCHES
-                    } else {
-                        1
-                    };
-                    for _ in 0..max_batches {
-                        match embed_pending_memories_batch(
-                            db,
-                            client,
-                            slot,
-                            api_key,
-                            DEFAULT_MEMORY_EMBEDDING_BATCH_SIZE,
-                            daily_embedding_limit,
-                        )
-                        .await
-                        {
-                            Ok(0) | Err(_) => break,
-                            Ok(_) => {}
-                        }
-                    }
-                    query_embedding = Some(q_vec);
-                }
-            }
-        }
-    }
 
     let results = db
         .memory()
@@ -204,6 +216,35 @@ pub async fn recall_hybrid_with_client(
     }
 
     Ok(results)
+}
+
+/// Executes hybrid memory recall (vector KNN + FTS5 BM25 + RRF + ACT-R + boundary boost),
+/// gracefully degrading to FTS5 when embedding is disabled or unavailable, handling
+/// dimension mismatches & pending memory embeddings, detecting historical intent,
+/// and incrementing recall stats via `DbWriteActor`.
+pub async fn recall_hybrid_with_client(
+    db: &DbHandle,
+    ai: Option<(&dyn AiClient, &AiSlotConfig, Option<&str>)>,
+    query: &str,
+    limit: usize,
+    include_historical_override: Option<bool>,
+    daily_embedding_limit: Option<u32>,
+) -> Result<Vec<RecalledMemory>, AmbraError> {
+    if limit == 0 || query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let query_embedding =
+        embed_query_and_sync_memories(db, ai, query, daily_embedding_limit).await?;
+
+    recall_hybrid_with_vector(
+        db,
+        query,
+        query_embedding,
+        limit,
+        include_historical_override,
+    )
+    .await
 }
 
 #[derive(Clone)]

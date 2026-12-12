@@ -1,4 +1,7 @@
+use ambra_core::config::RelationMode;
 use serde::{Deserialize, Serialize};
+
+use crate::policy::ModePolicy;
 
 const DEFAULT_MAX_BUBBLE_CHARS: usize = 100;
 const MIN_DELAY_MS: u64 = 600;
@@ -80,6 +83,17 @@ pub fn recommended_bubble_delay_ms(bubble: &str) -> u64 {
     500_u64
         .saturating_add(len.saturating_mul(35))
         .clamp(MIN_DELAY_MS, MAX_DELAY_MS)
+}
+
+/// Computes mode- and mood-aware bubble cadence delay:
+/// crisp in Twin, expressive in Intimate, slightly gentler when valence is low.
+pub fn recommended_bubble_delay_ms_for(bubble: &str, mode: RelationMode, valence: f64) -> u64 {
+    let base = recommended_bubble_delay_ms(bubble) as f64;
+    let policy = ModePolicy::for_mode(mode);
+    let mood_factor = if valence <= -0.2 { 1.15 } else { 1.0 };
+    (base * policy.cadence_multiplier * mood_factor)
+        .round()
+        .clamp(MIN_DELAY_MS as f64, 2200.0) as u64
 }
 
 /// Strips markdown code fences (e.g. ```json ... ```) and trims whitespace.

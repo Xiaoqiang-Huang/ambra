@@ -9,7 +9,8 @@ use ambra_memory::MemoryEngine;
 use chrono::Utc;
 
 use crate::mood::{
-    apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
+    apply_mood_delta_with_damping, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
+    MOOD_DAMPING_FACTOR,
 };
 
 /// Runtime coordinator for companion flow-protection (`ScreenStateReader`)
@@ -48,6 +49,8 @@ impl CompanionRuntime {
             let decayed = decay_mood_toward_baseline(&MoodSnapshot::from(&state), elapsed);
             state.mood_valence = decayed.valence;
             state.mood_arousal = decayed.arousal;
+            state.mood_label = decayed.label;
+            state.mood_reason = decayed.reason;
         }
         Ok(state)
     }
@@ -62,8 +65,40 @@ impl CompanionRuntime {
         label: impl Into<String>,
         reason: impl Into<String>,
     ) -> Result<CompanionStateDto, AmbraError> {
-        let next = apply_mood_delta(current_mood, delta_v, delta_a, label, reason);
+        self.commit_turn_state_update(
+            repo,
+            current_mood,
+            delta_v,
+            delta_a,
+            MOOD_DAMPING_FACTOR,
+            label,
+            reason,
+            0.0,
+            0.0,
+        )
+        .await
+    }
+
+    /// Applies mode-damped mood update plus gradual relationship growth (`familiarity`, `trust`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn commit_turn_state_update(
+        &self,
+        repo: &CompanionRepo,
+        current_mood: &MoodSnapshot,
+        delta_v: f64,
+        delta_a: f64,
+        damping: f64,
+        label: impl Into<String>,
+        reason: impl Into<String>,
+        delta_familiarity: f64,
+        delta_trust: f64,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        let existing = repo.get_state().await?;
+        let next =
+            apply_mood_delta_with_damping(current_mood, delta_v, delta_a, damping, label, reason);
         let now = Utc::now().to_rfc3339();
+        let next_fam = (existing.familiarity_score + delta_familiarity).clamp(0.0, 100.0);
+        let next_trust = (existing.trust_score + delta_trust).clamp(0.0, 100.0);
         repo.update_state(CompanionStateUpdate {
             relation_mode: None,
             mood_valence: Some(next.valence),
@@ -71,6 +106,8 @@ impl CompanionRuntime {
             mood_label: Some(next.label),
             mood_reason: Some(next.reason),
             last_user_interaction_at: Some(now),
+            familiarity_score: Some(next_fam),
+            trust_score: Some(next_trust),
             ..Default::default()
         })
         .await

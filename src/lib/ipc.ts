@@ -32,6 +32,7 @@ import type {
   PetCreateRequest,
   PetPackDto,
   QuickCaptureReceipt,
+  RelationshipProfileDto,
   RenameReceipt,
   SaveAttachmentReceipt,
   ScreenActivityBlockDto,
@@ -301,6 +302,26 @@ export function companionResolveLoop(
   status: "resolved" | "expired",
 ): Promise<void> {
   return invoke<void>("companion_resolve_loop", { loopId, status });
+}
+
+export function companionRecordPetInteraction(
+  kind: "pat" | "poke" | "pass" | "pomodoro",
+): Promise<CompanionStateDto> {
+  return invoke<CompanionStateDto>("companion_record_pet_interaction", {
+    kind,
+  });
+}
+
+export function companionGetRelationshipProfile(): Promise<RelationshipProfileDto> {
+  return invoke<RelationshipProfileDto>("companion_get_relationship_profile");
+}
+
+export function companionSaveRelationshipProfile(
+  profile: RelationshipProfileDto,
+): Promise<RelationshipProfileDto> {
+  return invoke<RelationshipProfileDto>("companion_save_relationship_profile", {
+    profile,
+  });
 }
 
 export function quickCaptureSave(

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::cadence::split_into_bubbles;
 use crate::loops::list_and_expire_loops;
 use crate::mood::{decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot};
+use crate::policy::ModePolicy;
 use crate::prompts::strip_sycophancy_prefix;
 use crate::state::CompanionRuntime;
 
@@ -150,6 +151,7 @@ impl ProactivePulseEngine {
 
         let companion_repo = db.companion();
         let state = companion_repo.get_state().await?;
+        let policy = ModePolicy::for_mode(state.relation_mode);
         let stored_proactive_date = read_today_proactive_date(db).await?;
 
         // Exponentially decay mood toward baseline (0.15, 0.25) based on elapsed hours since updated_at.
@@ -160,7 +162,8 @@ impl ProactivePulseEngine {
             MoodSnapshot::from(&state)
         };
         let mood_changed = (decayed_mood.valence - state.mood_valence).abs() > 1e-4
-            || (decayed_mood.arousal - state.mood_arousal).abs() > 1e-4;
+            || (decayed_mood.arousal - state.mood_arousal).abs() > 1e-4
+            || decayed_mood.label != state.mood_label;
 
         // Reset daily count on day rollover.
         let effective_daily_count = if stored_proactive_date.as_deref() == Some(today_local) {
@@ -192,8 +195,12 @@ impl ProactivePulseEngine {
             }
         }
 
-        // 4. Zero-token daily limit check
-        if effective_daily_count >= config.companion.proactive_daily_limit {
+        // 4. Zero-token daily limit check (respects user cap & mode cap)
+        let effective_daily_limit = config
+            .companion
+            .proactive_daily_limit
+            .min(policy.proactive_daily_cap);
+        if effective_daily_count >= effective_daily_limit {
             return Ok(PulseDecision::Suppressed(
                 PulseSuppressionReason::DailyLimitReached,
             ));
@@ -244,10 +251,11 @@ impl ProactivePulseEngine {
             }
         }
 
+        // B3: Prolonged silence reaches threshold cleanly according to ModePolicy (no 36h cutoff).
         if let Some(last_inter_raw) = state.last_user_interaction_at.as_deref() {
             let silence_hours = elapsed_hours_since(Some(last_inter_raw), now_utc);
-            if (24.0..=36.0).contains(&silence_hours) {
-                score += 0.35;
+            if silence_hours >= policy.silence_trigger_hours {
+                score += policy.silence_trigger_score;
                 reasons.push("long_silence");
             }
         }
@@ -268,6 +276,8 @@ impl ProactivePulseEngine {
                     .update_state(CompanionStateUpdate {
                         mood_valence: Some(decayed_mood.valence),
                         mood_arousal: Some(decayed_mood.arousal),
+                        mood_label: Some(decayed_mood.label),
+                        mood_reason: Some(decayed_mood.reason),
                         ..Default::default()
                     })
                     .await;
@@ -298,6 +308,14 @@ impl ProactivePulseEngine {
             Err(err) => return Err(err),
         }
 
+        // B5: Dispatch into user's active conversation session and supply mood/memory/recent chat context.
+        let session = ensure_proactive_session(&companion_repo).await?;
+        let recent_msgs = companion_repo
+            .list_recent_messages(session.id.clone(), 3)
+            .await
+            .unwrap_or_default();
+        let core_blocks = db.memory().get_core_blocks().await.unwrap_or_default();
+
         let reason_summary = reasons.join("+");
         let bubbles = generate_proactive_bubbles(
             db,
@@ -306,24 +324,33 @@ impl ProactivePulseEngine {
             background_api_key,
             chat_api_key,
             today_local,
+            now_local,
             state.relation_mode,
+            &decayed_mood,
             due_loop,
             &live,
             &recent,
+            &core_blocks,
+            &recent_msgs,
             &reason_summary,
         )
         .await;
 
-        let session = ensure_proactive_session(&companion_repo).await?;
+        // B2: Write an authentic human first-person inner thought instead of raw debug metrics.
+        let human_thought = build_proactive_inner_thought(
+            state.relation_mode,
+            config.language,
+            due_loop,
+            &reason_summary,
+        );
+
         let message = companion_repo
             .append_message(NewChatMessage {
                 id: None,
                 session_id: session.id,
                 role: "assistant".to_string(),
                 bubbles,
-                inner_thought: Some(format!(
-                    "Proactive pulse ({reason_summary}, score={capped_score:.2})"
-                )),
+                inner_thought: Some(human_thought),
                 citations: Vec::new(),
                 origin: MessageOrigin::Proactive,
             })
@@ -333,6 +360,8 @@ impl ProactivePulseEngine {
             .update_state(CompanionStateUpdate {
                 mood_valence: mood_changed.then_some(decayed_mood.valence),
                 mood_arousal: mood_changed.then_some(decayed_mood.arousal),
+                mood_label: mood_changed.then_some(decayed_mood.label),
+                mood_reason: mood_changed.then_some(decayed_mood.reason),
                 last_proactive_at: Some(now_utc.to_rfc3339()),
                 today_proactive_date: Some(today_local.to_string()),
                 today_proactive_count: Some(effective_daily_count.saturating_add(1)),
@@ -396,15 +425,70 @@ fn select_due_open_loop(loops: &[OpenLoopDto], now_utc: DateTime<Utc>) -> Option
 async fn ensure_proactive_session(
     repo: &ambra_db::repos::CompanionRepo,
 ) -> Result<ChatSessionDto, AmbraError> {
-    let sessions = repo.list_sessions().await?;
-    if let Some(existing) = sessions
-        .into_iter()
-        .find(|s| s.mode == ChatSessionMode::Proactive)
-    {
-        return Ok(existing);
+    if let Some(active) = repo.most_recent_active_session().await? {
+        return Ok(active);
     }
-    repo.create_session("主动关怀对话".to_string(), ChatSessionMode::Proactive)
+    repo.create_session("Ambra 对话".to_string(), ChatSessionMode::Companion)
         .await
+}
+
+fn build_proactive_inner_thought(
+    relation_mode: RelationMode,
+    language: LanguageCode,
+    due_loop: Option<&OpenLoopDto>,
+    reason_summary: &str,
+) -> String {
+    if language == LanguageCode::EnUs {
+        if let Some(lp) = due_loop {
+            return format!(
+                "I remembered we were keeping an eye on \"{}\", so I wanted to gently check how it's going.",
+                lp.topic
+            );
+        }
+        if reason_summary.contains("stuck_signal") {
+            return "It seemed like you hit a sticky spot for a bit—thought I'd quietly offer a fresh pair of eyes.".to_string();
+        }
+        if reason_summary.contains("late_night_active") {
+            return "Noticed it's getting late and you're still up; wanted to gently remind you to rest.".to_string();
+        }
+        if reason_summary.contains("long_silence") {
+            return "We haven't caught up in a little while, so I wanted to say a quiet hello."
+                .to_string();
+        }
+        return "Just checking in briefly while you have a natural breathing room.".to_string();
+    }
+
+    if let Some(lp) = due_loop {
+        return match relation_mode {
+            RelationMode::Twin => format!(
+                "之前一起记下的「{}」到复盘节点了，主动跟进确认一下进展。",
+                lp.topic
+            ),
+            RelationMode::Companion => format!(
+                "忽然记起之前聊过的「{}」，轻声问候一句，看看你现在感觉如何。",
+                lp.topic
+            ),
+            RelationMode::Intimate => format!(
+                "心里一直挂念着你提到的「{}」，趁你不忙的时候轻轻问一句。",
+                lp.topic
+            ),
+        };
+    }
+    if reason_summary.contains("stuck_signal") {
+        return "察觉到你好像在一个卡点上停了一会儿，想帮你把问题拆小一点。".to_string();
+    }
+    if reason_summary.contains("late_night_active") {
+        return "看时间已经挺晚了你还在忙，忍不住轻轻提醒一句早点休息。".to_string();
+    }
+    if reason_summary.contains("long_silence") {
+        return match relation_mode {
+            RelationMode::Intimate => {
+                "好一阵子没听见你的动静了，有点想你，轻轻打个招呼。".to_string()
+            }
+            _ => "有段时间没聊了，想起你最近的节奏，过来轻轻问候一下。".to_string(),
+        };
+    }
+    "看到你刚结束一段专注，正好趁这个空隙轻声打个招呼。".to_string()
 }
 
 fn slot_is_usable(slot: &AiSlotConfig) -> bool {
@@ -419,10 +503,14 @@ async fn generate_proactive_bubbles(
     background_api_key: Option<&str>,
     chat_api_key: Option<&str>,
     today_local: &str,
+    now_local: NaiveTime,
     relation_mode: RelationMode,
+    mood: &MoodSnapshot,
     due_loop: Option<&OpenLoopDto>,
     live: &FocusSnapshot,
     recent: &RecentFocusStats,
+    core_blocks: &[ambra_core::dto::CoreMemoryBlockDto],
+    recent_msgs: &[ChatMessageDto],
     reason_summary: &str,
 ) -> Vec<String> {
     let selected = if slot_is_usable(&config.ai_slots.background) {
@@ -441,21 +529,26 @@ async fn generate_proactive_bubbles(
         let prompt = build_proactive_prompt(
             relation_mode,
             config.language,
+            now_local,
+            mood,
             due_loop,
             live,
             recent,
+            core_blocks,
+            recent_msgs,
             reason_summary,
         );
+        let policy = ModePolicy::for_mode(relation_mode);
         let req = ChatCompletionRequest {
             slot: slot_kind,
             messages: vec![
                 ChatMessageInput::text(
                     "system",
-                    "你是 Ambra（琥珀），请用 1~2 句简短、克制、有温度的话主动轻声打招呼，不要空洞奉承，不要编造事实，直接输出纯文本。",
+                    "你是 Ambra（琥珀），请用 1~2 句简短、克制、有温度的话主动轻声打招呼，承接你的当前心情与近期聊天上下文，不要空洞奉承，不要编造事实，直接输出纯文本。",
                 ),
                 ChatMessageInput::text("user", prompt),
             ],
-            temperature: Some(0.5),
+            temperature: Some(policy.temperature),
             max_tokens: Some(220),
             json_mode: false,
             tools: Vec::new(),
@@ -474,8 +567,8 @@ async fn generate_proactive_bubbles(
 
             let mut bubbles = split_into_bubbles(resp.content.trim());
             if relation_mode == RelationMode::Twin {
-                if let Some(first) = bubbles.first_mut() {
-                    *first = strip_sycophancy_prefix(first);
+                for bubble in &mut bubbles {
+                    *bubble = strip_sycophancy_prefix(bubble);
                 }
             }
             bubbles.retain(|b| !b.trim().is_empty());
@@ -496,12 +589,17 @@ async fn generate_proactive_bubbles(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_proactive_prompt(
     relation_mode: RelationMode,
     language: LanguageCode,
+    now_local: NaiveTime,
+    mood: &MoodSnapshot,
     due_loop: Option<&OpenLoopDto>,
     live: &FocusSnapshot,
     recent: &RecentFocusStats,
+    core_blocks: &[ambra_core::dto::CoreMemoryBlockDto],
+    recent_msgs: &[ChatMessageDto],
     reason_summary: &str,
 ) -> String {
     let lang = match language {
@@ -516,13 +614,45 @@ fn build_proactive_prompt(
     let loop_ctx = due_loop
         .map(|l| format!("待跟进事项：{}（{}）", l.topic, l.detail))
         .unwrap_or_else(|| "无到期跟进事项".to_string());
+    let mood_ctx = format!(
+        "当前心情：{}（V {:+.2}, A {:.2}） | 本地时间：{:02}:{:02}",
+        mood.label,
+        mood.valence,
+        mood.arousal,
+        now_local.hour(),
+        now_local.minute()
+    );
+    let mem_ctx = core_blocks
+        .iter()
+        .filter(|b| !b.content.trim().is_empty())
+        .take(3)
+        .map(|b| {
+            format!(
+                "{}: {}",
+                b.slot,
+                b.content.trim().chars().take(80).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let chat_ctx = recent_msgs
+        .iter()
+        .map(|m| {
+            format!(
+                "[{}]: {}",
+                m.role,
+                m.bubbles.join(" ").chars().take(60).collect::<String>()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let focus_ctx = format!(
-        "当前状态：reason={reason_summary}, stuck={}, recent_topic={}",
+        "触发契机：{reason_summary}, stuck={}, recent_topic={}",
         live.stuck_signal || recent.any_stuck_signal,
         recent.latest_topic.as_deref().unwrap_or("无")
     );
     format!(
-        "语言：{lang}\n关系模式：{mode_desc}\n{loop_ctx}\n{focus_ctx}\n请写 1~2 句自然、简短的主动关怀消息："
+        "语言：{lang}\n关系模式：{mode_desc}\n{mood_ctx}\n{loop_ctx}\n{focus_ctx}\n核心记忆：{mem_ctx}\n最近对话：\n{chat_ctx}\n请写 1~2 句自然、简短的主动关怀消息："
     )
 }
 
@@ -1054,7 +1184,7 @@ mod tests {
             PulseDecision::Suppressed(PulseSuppressionReason::BudgetExceeded)
         );
 
-        // 9. Long user silence (24..=36h) + deep focus wrap-up -> 0.35 + 0.40 = 0.75 >= 0.55
+        // 9. Long user silence (>= 48h in Twin) + deep focus wrap-up -> 0.56 + 0.40 = 0.96 >= 0.55
         let db3 = DbHandle::open_in_memory().unwrap();
         let reader3 = Arc::new(StubReader::new(FocusSnapshot {
             app_name: "Code.exe".to_string(),
@@ -1067,7 +1197,7 @@ mod tests {
         let t3 = Utc.with_ymd_and_hms(2026, 12, 13, 15, 0, 0).unwrap();
         db3.companion()
             .update_state(CompanionStateUpdate {
-                last_user_interaction_at: Some((t3 - Duration::hours(28)).to_rfc3339()),
+                last_user_interaction_at: Some((t3 - Duration::hours(50)).to_rfc3339()),
                 ..Default::default()
             })
             .await
@@ -1109,7 +1239,7 @@ mod tests {
         assert!(matches!(
             dec_silence_wrap,
             PulseDecision::Dispatched { score, ref reason, .. }
-                if (score - 0.75).abs() < 1e-6
+                if (score - 0.96).abs() < 1e-6
                     && reason.contains("long_silence")
                     && reason.contains("deep_focus_wrap_up")
         ));
@@ -1178,5 +1308,59 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn prolonged_silence_triggers_alone_joins_active_session_and_writes_human_inner_thought()
+    {
+        let db = DbHandle::open_in_memory().unwrap();
+        let mock_ai = MockAiClient::new();
+        let reader = Arc::new(StubReader::new(FocusSnapshot::default()));
+        let runtime = CompanionRuntime::new(reader);
+        let now_utc = base_time_utc();
+        let noon = NaiveTime::from_hms_opt(12, 0, 0).unwrap();
+
+        let active_session = db
+            .companion()
+            .create_session("日常聊天".to_string(), ChatSessionMode::Companion)
+            .await
+            .unwrap();
+
+        db.companion()
+            .update_state(CompanionStateUpdate {
+                relation_mode: Some(RelationMode::Companion),
+                last_user_interaction_at: Some((now_utc - Duration::hours(48)).to_rfc3339()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let dec = ProactivePulseEngine::tick_at(
+            &db,
+            &runtime,
+            &AppConfig::default(),
+            &mock_ai,
+            None,
+            None,
+            now_utc,
+            noon,
+            "2026-12-12",
+            ProactivePulseOptions::default(),
+        )
+        .await
+        .unwrap();
+
+        let PulseDecision::Dispatched {
+            reason, message, ..
+        } = dec
+        else {
+            panic!("expected long silence to dispatch cleanly, got {dec:?}");
+        };
+        assert!(reason.contains("long_silence"));
+        assert_eq!(message.session_id, active_session.id);
+        let thought = message.inner_thought.unwrap_or_default();
+        assert!(!thought.is_empty());
+        assert!(!thought.contains("Proactive pulse"));
+        assert!(!thought.contains("score="));
     }
 }

@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Brain, HeartHandshake, Save } from "lucide-react";
+import { Brain, Heart, HeartHandshake, Save } from "lucide-react";
 import { Button, GlassCard, toast } from "../../components";
+import {
+  companionGetRelationshipProfile,
+  companionSaveRelationshipProfile,
+} from "../../lib/ipc";
 import { useSettingsStore } from "../../stores/settingsStore";
 
 export const CompanionMemorySettingsPanel: React.FC = () => {
@@ -22,11 +26,26 @@ export const CompanionMemorySettingsPanel: React.FC = () => {
   const [selfOverviewPath, setSelfOverviewPath] = useState(
     "Ambra/Self-Overview.md",
   );
+  const [userNickname, setUserNickname] = useState("");
+  const [companionName, setCompanionName] = useState("");
+  const [sharedInsideJokes, setSharedInsideJokes] = useState("");
+  const [anniversaries, setAnniversaries] = useState("");
+  const [intimateBoundaryAck, setIntimateBoundaryAck] = useState(false);
 
   useEffect(() => {
     if (!config) {
       void loadSettings();
     }
+    void Promise.resolve(companionGetRelationshipProfile())
+      .then((profile) => {
+        if (!profile) return;
+        setUserNickname(profile.userNickname ?? "");
+        setCompanionName(profile.companionName ?? "");
+        setSharedInsideJokes(profile.sharedInsideJokes ?? "");
+        setAnniversaries(profile.anniversaries ?? "");
+        setIntimateBoundaryAck(Boolean(profile.intimateBoundaryAck));
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -83,7 +102,16 @@ export const CompanionMemorySettingsPanel: React.FC = () => {
     });
 
     if (updated) {
-      toast.success("已保存陪伴节律与记忆镜像设置");
+      await Promise.resolve(
+        companionSaveRelationshipProfile({
+          userNickname: userNickname.trim(),
+          companionName: companionName.trim(),
+          sharedInsideJokes: sharedInsideJokes.trim(),
+          anniversaries: anniversaries.trim(),
+          intimateBoundaryAck,
+        }),
+      ).catch(() => {});
+      toast.success("已保存陪伴节律、关系画像与记忆镜像设置");
     }
   };
 
@@ -224,6 +252,63 @@ export const CompanionMemorySettingsPanel: React.FC = () => {
               onChange={(e) => setSelfOverviewPath(e.target.value)}
             />
           </label>
+        </div>
+
+        <div className="ambra-relationship-profile-box" data-testid="relationship-profile-fields">
+          <div className="ambra-field-label" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <Heart size={13} />
+            <span>关系画像（陪伴 / 亲密模式会自然呼应这些称呼与共同约定）</span>
+          </div>
+          <div className="ambra-form-grid">
+            <label className="ambra-field">
+              <span className="ambra-field-label">TA 如何称呼你</span>
+              <input
+                type="text"
+                className="ambra-input ambra-input--sm"
+                aria-label="你的称呼"
+                placeholder="例如：阿明 / 队长"
+                maxLength={40}
+                value={userNickname}
+                onChange={(e) => setUserNickname(e.target.value)}
+              />
+            </label>
+            <label className="ambra-field">
+              <span className="ambra-field-label">TA 的昵称</span>
+              <input
+                type="text"
+                className="ambra-input ambra-input--sm"
+                aria-label="TA 的昵称"
+                placeholder="例如：琥珀 / 阿珀"
+                maxLength={40}
+                value={companionName}
+                onChange={(e) => setCompanionName(e.target.value)}
+              />
+            </label>
+            <label className="ambra-field">
+              <span className="ambra-field-label">共同梗与小习惯</span>
+              <input
+                type="text"
+                className="ambra-input ambra-input--sm"
+                aria-label="共同梗与小习惯"
+                placeholder="例如：深夜不许偷偷续咖啡"
+                maxLength={300}
+                value={sharedInsideJokes}
+                onChange={(e) => setSharedInsideJokes(e.target.value)}
+              />
+            </label>
+            <label className="ambra-field">
+              <span className="ambra-field-label">重要纪念日与约定</span>
+              <input
+                type="text"
+                className="ambra-input ambra-input--sm"
+                aria-label="重要纪念日与约定"
+                placeholder="例如：12月12日项目启动日"
+                maxLength={300}
+                value={anniversaries}
+                onChange={(e) => setAnniversaries(e.target.value)}
+              />
+            </label>
+          </div>
         </div>
 
         <div className="ambra-slot-actions">

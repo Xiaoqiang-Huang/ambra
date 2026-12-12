@@ -1,7 +1,7 @@
 use ambra_core::config::RelationMode;
 use ambra_core::dto::{
-    ChatMessageDto, ChatSessionDto, ChatSessionMode, CompanionStateDto, MessageOrigin, OpenLoopDto,
-    OpenLoopStatus,
+    compute_relationship_stage, ChatMessageDto, ChatSessionDto, ChatSessionMode, CompanionStateDto,
+    MessageOrigin, OpenLoopDto, OpenLoopStatus,
 };
 use ambra_core::{new_prefixed_id, AmbraError};
 use chrono::Utc;
@@ -25,6 +25,16 @@ pub struct CompanionStateUpdate {
     pub last_proactive_at: Option<String>,
     pub today_proactive_date: Option<String>,
     pub today_proactive_count: Option<u32>,
+    pub familiarity_score: Option<f64>,
+    pub trust_score: Option<f64>,
+    pub pet_affinity: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionSummaryState {
+    pub rolling_summary: Option<String>,
+    pub summarized_until_msg_id: Option<String>,
+    pub summarized_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +79,77 @@ impl CompanionRepo {
     ) -> Result<CompanionStateDto, AmbraError> {
         self.db
             .write(move |conn| update_state_tx(conn, &update))
+            .await
+    }
+
+    pub async fn record_pet_interaction(
+        &self,
+        delta_affinity: u32,
+        delta_familiarity: f64,
+        delta_trust: f64,
+    ) -> Result<CompanionStateDto, AmbraError> {
+        self.db
+            .write(move |conn| {
+                let current = get_state_read(conn)?;
+                let next_affinity = current.pet_affinity.saturating_add(delta_affinity);
+                let next_fam = (current.familiarity_score + delta_familiarity).clamp(0.0, 100.0);
+                let next_trust = (current.trust_score + delta_trust).clamp(0.0, 100.0);
+                update_state_tx(
+                    conn,
+                    &CompanionStateUpdate {
+                        familiarity_score: Some(next_fam),
+                        trust_score: Some(next_trust),
+                        pet_affinity: Some(next_affinity),
+                        ..Default::default()
+                    },
+                )
+            })
+            .await
+    }
+
+    pub async fn most_recent_active_session(&self) -> Result<Option<ChatSessionDto>, AmbraError> {
+        self.db.read(most_recent_active_session_read).await
+    }
+
+    pub async fn get_session_summary(
+        &self,
+        session_id: String,
+    ) -> Result<SessionSummaryState, AmbraError> {
+        self.db
+            .read(move |conn| get_session_summary_read(conn, &session_id))
+            .await
+    }
+
+    pub async fn update_session_summary(
+        &self,
+        session_id: String,
+        summary: String,
+        until_msg_id: Option<String>,
+        summarized_count: usize,
+    ) -> Result<(), AmbraError> {
+        self.db
+            .write(move |conn| {
+                let now = Utc::now().to_rfc3339();
+                conn.execute(
+                    "UPDATE chat_sessions
+                     SET rolling_summary = ?1,
+                         summarized_until_msg_id = ?2,
+                         summarized_count = ?3,
+                         updated_at = ?4
+                     WHERE id = ?5",
+                    params![
+                        summary,
+                        until_msg_id,
+                        summarized_count as i64,
+                        now,
+                        session_id
+                    ],
+                )
+                .map_err(|e| {
+                    AmbraError::Database(format!("Failed to update session rolling_summary: {e}"))
+                })?;
+                Ok(())
+            })
             .await
     }
 
@@ -186,6 +267,55 @@ impl CompanionRepo {
             .await
     }
 
+    /// Reads only the most recent `limit` messages in chronological order (avoids full-table scans on long sessions).
+    pub async fn list_recent_messages(
+        &self,
+        session_id: String,
+        limit: usize,
+    ) -> Result<Vec<ChatMessageDto>, AmbraError> {
+        self.db
+            .read(move |conn| list_recent_messages_read(conn, &session_id, limit))
+            .await
+    }
+
+    pub async fn count_messages(&self, session_id: String) -> Result<usize, AmbraError> {
+        self.db
+            .read(move |conn| {
+                let count: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM chat_messages WHERE session_id = ?1",
+                        params![session_id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| {
+                        AmbraError::Database(format!("Failed to count chat_messages: {e}"))
+                    })?;
+                Ok(count.max(0) as usize)
+            })
+            .await
+    }
+
+    pub async fn count_user_messages_since(
+        &self,
+        since_rfc3339: String,
+    ) -> Result<usize, AmbraError> {
+        self.db
+            .read(move |conn| {
+                let count: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM chat_messages
+                         WHERE role = 'user' AND created_at >= ?1",
+                        params![since_rfc3339],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| {
+                        AmbraError::Database(format!("Failed to count today's user turns: {e}"))
+                    })?;
+                Ok(count.max(0) as usize)
+            })
+            .await
+    }
+
     pub async fn delete_message(&self, id: String) -> Result<bool, AmbraError> {
         self.db
             .write(move |conn| {
@@ -203,7 +333,8 @@ impl CompanionRepo {
 pub fn get_state_read(conn: &Connection) -> Result<CompanionStateDto, AmbraError> {
     conn.query_row(
         "SELECT relation_mode, mood_valence, mood_arousal, mood_label, mood_reason,
-                last_user_interaction_at, last_proactive_at, today_proactive_count, updated_at
+                last_user_interaction_at, last_proactive_at, today_proactive_count,
+                familiarity_score, trust_score, pet_affinity, updated_at
          FROM companion_state WHERE id = 1",
         [],
         |r| {
@@ -216,6 +347,11 @@ pub fn get_state_read(conn: &Connection) -> Result<CompanionStateDto, AmbraError
                 )
             })?;
             let count: i64 = r.get(7)?;
+            let familiarity_score: f64 = r.get(8)?;
+            let trust_score: f64 = r.get(9)?;
+            let pet_affinity_raw: i64 = r.get(10)?;
+            let relationship_stage =
+                compute_relationship_stage(familiarity_score, trust_score).to_string();
             Ok(CompanionStateDto {
                 relation_mode,
                 mood_valence: r.get(1)?,
@@ -225,7 +361,11 @@ pub fn get_state_read(conn: &Connection) -> Result<CompanionStateDto, AmbraError
                 last_user_interaction_at: r.get(5)?,
                 last_proactive_at: r.get(6)?,
                 today_proactive_count: count.max(0) as u32,
-                updated_at: r.get(8)?,
+                familiarity_score,
+                trust_score,
+                pet_affinity: pet_affinity_raw.max(0) as u32,
+                relationship_stage,
+                updated_at: r.get(11)?,
             })
         },
     )
@@ -253,6 +393,15 @@ pub fn update_state_tx(
         .mood_reason
         .as_deref()
         .unwrap_or(&current.mood_reason);
+    let familiarity_score = update
+        .familiarity_score
+        .unwrap_or(current.familiarity_score)
+        .clamp(0.0, 100.0);
+    let trust_score = update
+        .trust_score
+        .unwrap_or(current.trust_score)
+        .clamp(0.0, 100.0);
+    let pet_affinity = update.pet_affinity.unwrap_or(current.pet_affinity) as i64;
 
     conn.execute(
         "UPDATE companion_state SET
@@ -265,7 +414,10 @@ pub fn update_state_tx(
             last_proactive_at = COALESCE(?7, last_proactive_at),
             today_proactive_date = COALESCE(?8, today_proactive_date),
             today_proactive_count = COALESCE(?9, today_proactive_count),
-            updated_at = ?10
+            familiarity_score = ?10,
+            trust_score = ?11,
+            pet_affinity = ?12,
+            updated_at = ?13
          WHERE id = 1",
         params![
             relation_mode_to_str(relation_mode),
@@ -277,6 +429,9 @@ pub fn update_state_tx(
             update.last_proactive_at,
             update.today_proactive_date,
             update.today_proactive_count.map(|c| c as i64),
+            familiarity_score,
+            trust_score,
+            pet_affinity,
             now
         ],
     )
@@ -419,14 +574,16 @@ fn map_session_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSessionDto> {
         id: r.get(0)?,
         title: r.get(1)?,
         mode,
-        created_at: r.get(3)?,
-        updated_at: r.get(4)?,
+        rolling_summary: r.get(3)?,
+        created_at: r.get(4)?,
+        updated_at: r.get(5)?,
     })
 }
 
 pub fn get_session_read(conn: &Connection, id: &str) -> Result<Option<ChatSessionDto>, AmbraError> {
     conn.query_row(
-        "SELECT id, title, mode, created_at, updated_at FROM chat_sessions WHERE id = ?1",
+        "SELECT id, title, mode, rolling_summary, created_at, updated_at
+         FROM chat_sessions WHERE id = ?1",
         params![id],
         map_session_row,
     )
@@ -434,10 +591,32 @@ pub fn get_session_read(conn: &Connection, id: &str) -> Result<Option<ChatSessio
     .map_err(|e| AmbraError::Database(format!("Failed to query chat_session '{id}': {e}")))
 }
 
+pub fn get_session_summary_read(
+    conn: &Connection,
+    id: &str,
+) -> Result<SessionSummaryState, AmbraError> {
+    conn.query_row(
+        "SELECT rolling_summary, summarized_until_msg_id, summarized_count
+         FROM chat_sessions WHERE id = ?1",
+        params![id],
+        |r| {
+            let count: i64 = r.get(2)?;
+            Ok(SessionSummaryState {
+                rolling_summary: r.get(0)?,
+                summarized_until_msg_id: r.get(1)?,
+                summarized_count: count.max(0) as usize,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| AmbraError::Database(format!("Failed to query session summary '{id}': {e}")))
+    .map(|opt| opt.unwrap_or_default())
+}
+
 pub fn list_sessions_read(conn: &Connection) -> Result<Vec<ChatSessionDto>, AmbraError> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, mode, created_at, updated_at
+            "SELECT id, title, mode, rolling_summary, created_at, updated_at
              FROM chat_sessions ORDER BY updated_at DESC",
         )
         .map_err(|e| AmbraError::Database(format!("Failed to prepare list_sessions: {e}")))?;
@@ -449,6 +628,38 @@ pub fn list_sessions_read(conn: &Connection) -> Result<Vec<ChatSessionDto>, Ambr
         out.push(r.map_err(|e| AmbraError::Database(format!("Failed reading chat_session: {e}")))?);
     }
     Ok(out)
+}
+
+pub fn most_recent_active_session_read(
+    conn: &Connection,
+) -> Result<Option<ChatSessionDto>, AmbraError> {
+    let preferred = conn
+        .query_row(
+            "SELECT id, title, mode, rolling_summary, created_at, updated_at
+             FROM chat_sessions
+             WHERE mode != 'proactive'
+             ORDER BY updated_at DESC
+             LIMIT 1",
+            [],
+            map_session_row,
+        )
+        .optional()
+        .map_err(|e| {
+            AmbraError::Database(format!("Failed to query most_recent_active_session: {e}"))
+        })?;
+    if preferred.is_some() {
+        return Ok(preferred);
+    }
+    conn.query_row(
+        "SELECT id, title, mode, rolling_summary, created_at, updated_at
+         FROM chat_sessions
+         ORDER BY updated_at DESC
+         LIMIT 1",
+        [],
+        map_session_row,
+    )
+    .optional()
+    .map_err(|e| AmbraError::Database(format!("Failed to query fallback active session: {e}")))
 }
 
 pub fn append_message_tx(
@@ -497,6 +708,25 @@ pub fn append_message_tx(
     })
 }
 
+fn map_chat_message_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessageDto> {
+    let bubbles_raw: String = r.get(3)?;
+    let citations_raw: String = r.get(5)?;
+    let origin_s: String = r.get(6)?;
+    let origin = str_to_message_origin(&origin_s).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    Ok(ChatMessageDto {
+        id: r.get(0)?,
+        session_id: r.get(1)?,
+        role: r.get(2)?,
+        bubbles: parse_json_vec(&bubbles_raw),
+        inner_thought: r.get(4)?,
+        citations: parse_json_vec(&citations_raw),
+        origin,
+        created_at: r.get(7)?,
+    })
+}
+
 pub fn list_messages_read(
     conn: &Connection,
     session_id: &str,
@@ -511,32 +741,42 @@ pub fn list_messages_read(
         )
         .map_err(|e| AmbraError::Database(format!("Failed to prepare list_messages: {e}")))?;
     let rows = stmt
-        .query_map(params![session_id], |r| {
-            let bubbles_raw: String = r.get(3)?;
-            let citations_raw: String = r.get(5)?;
-            let origin_s: String = r.get(6)?;
-            let origin = str_to_message_origin(&origin_s).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    6,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })?;
-            Ok(ChatMessageDto {
-                id: r.get(0)?,
-                session_id: r.get(1)?,
-                role: r.get(2)?,
-                bubbles: parse_json_vec(&bubbles_raw),
-                inner_thought: r.get(4)?,
-                citations: parse_json_vec(&citations_raw),
-                origin,
-                created_at: r.get(7)?,
-            })
-        })
+        .query_map(params![session_id], map_chat_message_row)
         .map_err(|e| AmbraError::Database(format!("Failed to query list_messages: {e}")))?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r.map_err(|e| AmbraError::Database(format!("Failed reading chat_message: {e}")))?);
     }
+    Ok(out)
+}
+
+pub fn list_recent_messages_read(
+    conn: &Connection,
+    session_id: &str,
+    limit: usize,
+) -> Result<Vec<ChatMessageDto>, AmbraError> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, session_id, role, bubbles_json, inner_thought,
+                    citations_json, origin, created_at
+             FROM chat_messages
+             WHERE session_id = ?1
+             ORDER BY created_at DESC, rowid DESC
+             LIMIT ?2",
+        )
+        .map_err(|e| {
+            AmbraError::Database(format!("Failed to prepare list_recent_messages: {e}"))
+        })?;
+    let rows = stmt
+        .query_map(params![session_id, limit as i64], map_chat_message_row)
+        .map_err(|e| AmbraError::Database(format!("Failed to query list_recent_messages: {e}")))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| AmbraError::Database(format!("Failed reading chat_message: {e}")))?);
+    }
+    out.reverse();
     Ok(out)
 }

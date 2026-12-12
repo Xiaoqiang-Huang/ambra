@@ -3087,6 +3087,50 @@ body,
   flex-shrink: 0;
 }
 
+.ambra-relationship-stage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  color: var(--lg-muted);
+}
+
+.ambra-intimate-boundary-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-hairline);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--lg-muted);
+}
+
+.ambra-inline-ack-btn {
+  flex-shrink: 0;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-paper);
+  color: var(--lg-ink);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ambra-relationship-profile-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--lg-hairline);
+}
+
 .ambra-mode-segmented {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

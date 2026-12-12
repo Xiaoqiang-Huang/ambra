@@ -27,6 +27,7 @@ import type {
   InnerMindRoleId,
   OpenLoopDto,
 } from "../lib/types";
+import { usePetStore } from "./petStore";
 
 export type TurnPhase = "thinking" | "roundtable" | "reply";
 
@@ -53,9 +54,16 @@ export interface DispatchingQueueState {
   citations: string[];
 }
 
-export function computeBubbleDelayMs(bubble: string): number {
-  const raw = 500 + bubble.length * 35;
-  return Math.min(1800, Math.max(600, raw));
+export function computeBubbleDelayMs(
+  bubble: string,
+  mode?: CompanionRelationMode,
+  valence?: number,
+): number {
+  const base = Math.min(1800, Math.max(600, 500 + bubble.length * 35));
+  const modeMult =
+    mode === "twin" ? 0.85 : mode === "intimate" ? 1.15 : 1.0;
+  const moodMult = typeof valence === "number" && valence <= -0.2 ? 1.12 : 1.0;
+  return Math.min(2200, Math.max(600, Math.round(base * modeMult * moodMult)));
 }
 
 export interface CompanionStoreState {
@@ -171,7 +179,14 @@ function scheduleNextBubbleTick(
   }
 
   const nextBubble = queue.remainingBubbles[0];
-  const delayMs = state.getBubbleDelayMs(nextBubble);
+  const delayMs =
+    state.getBubbleDelayMs === computeBubbleDelayMs
+      ? computeBubbleDelayMs(
+          nextBubble,
+          state.companionState?.relationMode,
+          state.companionState?.moodValence,
+        )
+      : state.getBubbleDelayMs(nextBubble);
 
   activeBubbleTimer = setTimeout(() => {
     activeBubbleTimer = null;
@@ -333,6 +348,11 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
       const sessions = Array.isArray(sessionsRes) ? sessionsRes : [];
       const companionState = isCompanionStateDto(stateRes) ? stateRes : null;
       const openLoops = Array.isArray(loopsRes) ? loopsRes : [];
+      if (companionState?.petAffinity !== undefined) {
+        usePetStore
+          .getState()
+          .syncAffinityFromBackend(companionState.petAffinity);
+      }
 
       const currentActive = get().activeSessionId;
       const nextActiveId =
@@ -732,6 +752,11 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
         listenAmbraEvent("companion:state-updated", (payload) => {
           if (isCompanionStateDto(payload)) {
             set({ companionState: payload });
+            if (payload.petAffinity !== undefined) {
+              usePetStore
+                .getState()
+                .syncAffinityFromBackend(payload.petAffinity);
+            }
           }
         }),
       ),

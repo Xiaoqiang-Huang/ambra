@@ -418,6 +418,14 @@ export interface ExportOverviewReceipt {
 
 /* ---------- Companion, Inner Council & Open Loops ---------- */
 
+export interface RelationshipProfileDto {
+  userNickname: string;
+  companionName: string;
+  sharedInsideJokes: string;
+  anniversaries: string;
+  intimateBoundaryAck: boolean;
+}
+
 export interface CompanionStateDto {
   relationMode: CompanionRelationMode;
   moodValence: number;
@@ -427,6 +435,10 @@ export interface CompanionStateDto {
   lastUserInteractionAt?: string | null;
   lastProactiveAt?: string | null;
   todayProactiveCount: number;
+  familiarityScore?: number;
+  trustScore?: number;
+  petAffinity?: number;
+  relationshipStage?: string;
   updatedAt: string;
 }
 
@@ -454,6 +466,7 @@ export interface ChatSessionDto {
   id: string;
   title: string;
   mode: ChatSessionMode;
+  rollingSummary?: string | null;
   createdAt: string;
   updatedAt: string;
 }
