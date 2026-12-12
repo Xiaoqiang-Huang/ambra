@@ -37,7 +37,9 @@ pub use prompts::{
     inner_mind_role_label, relation_mode_label, sanitize_citations, sanitize_inline_citations,
     sanitize_turn_output, strip_sycophancy_prefix,
 };
-pub use rumination::{NightRuminationEngine, RuminationOutcome};
+pub use rumination::{
+    IdleConsolidationEngine, IdleConsolidationOutcome, NightRuminationEngine, RuminationOutcome,
+};
 pub use state::CompanionRuntime;
 
 #[cfg(test)]
