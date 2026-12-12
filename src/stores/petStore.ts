@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  companionRecordPetInteraction,
   customizationOpenDir,
   formatAmbraError,
   petApply,
@@ -140,6 +141,7 @@ export interface PetStoreState {
   pokeCheek: () => void;
   passBall: () => void;
   addAffinity: (delta: number) => void;
+  syncAffinityFromBackend: (affinity: number | undefined) => void;
   startFocus: (minutes?: number) => void;
   pauseFocus: () => void;
   resetFocus: (minutes?: number) => void;
@@ -206,10 +208,19 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
       return { affinity: next };
     }),
 
+  syncAffinityFromBackend: (affinity) => {
+    if (typeof affinity !== "number" || !Number.isFinite(affinity) || affinity < 0) {
+      return;
+    }
+    saveAffinity(affinity);
+    set({ affinity });
+  },
+
   patHead: (activeNoteTitle) => {
     const state = get();
     const nextAffinity = state.affinity + 2;
     saveAffinity(nextAffinity);
+    void Promise.resolve(companionRecordPetInteraction("pat")).catch(() => {});
     const lines = findActiveCharacter(state)?.manifest.lines;
     const line = activeNoteTitle
       ? `正在陪你写《${activeNoteTitle}》~ 打气能量 +2 🏀`
@@ -227,6 +238,7 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     const state = get();
     const nextAffinity = state.affinity + 1;
     saveAffinity(nextAffinity);
+    void Promise.resolve(companionRecordPetInteraction("poke")).catch(() => {});
     const lines = findActiveCharacter(state)?.manifest.lines;
     set({
       affinity: nextAffinity,
@@ -241,6 +253,7 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     const state = get();
     const nextAffinity = state.affinity + 1;
     saveAffinity(nextAffinity);
+    void Promise.resolve(companionRecordPetInteraction("pass")).catch(() => {});
     const lines = findActiveCharacter(state)?.manifest.lines;
     set({
       affinity: nextAffinity,
@@ -288,6 +301,7 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     if (state.focusRemainingSec <= 1) {
       const nextAffinity = state.affinity + 10;
       saveAffinity(nextAffinity);
+      void Promise.resolve(companionRecordPetInteraction("pomodoro")).catch(() => {});
       set({
         focusRunning: false,
         focusRemainingSec: DEFAULT_FOCUS_SEC,

@@ -17,6 +17,7 @@ import type {
 } from "../../stores/companionStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { InnerThoughtFold } from "./InnerThoughtFold";
+import { extractStreamingBubbles } from "./streamingBubbles";
 
 export interface BubbleStreamProps {
   messages: ChatMessageDto[];
@@ -85,6 +86,7 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
     .filter((d) => !d.role)
     .map((d) => d.text)
     .join("");
+  const streamedReply = extractStreamingBubbles(replyPreview);
 
   const hasContent =
     messages.length > 0 ||
@@ -305,9 +307,16 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
               ))}
             </div>
           )}
-          {replyPreview ? (
-            <div className="ambra-bubble is-assistant is-streaming">
-              {replyPreview}
+          {streamedReply.bubbles.length > 0 ? (
+            <div className="ambra-turn-bubbles" data-testid="streaming-live-bubbles">
+              {streamedReply.bubbles.map((text, idx) => (
+                <div
+                  key={`stream_b_${idx}`}
+                  className="ambra-bubble is-assistant is-streaming"
+                >
+                  {text}
+                </div>
+              ))}
             </div>
           ) : (
             <div className="ambra-typing-shimmer">
@@ -317,7 +326,11 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
                 <i />
               </span>
               <span>
-                {turnPhase === "reply" ? "正在组织回复..." : "正在思考与检索记忆..."}
+                {turnPhase === "reply"
+                  ? streamedReply.isJsonPayload
+                    ? "正在整理思绪与回复..."
+                    : "正在组织回复..."
+                  : "已读 · 正在检索记忆与思考..."}
               </span>
             </div>
           )}

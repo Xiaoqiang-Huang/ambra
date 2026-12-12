@@ -1,7 +1,25 @@
-import React from "react";
-import { Sparkles } from "lucide-react";
+import React, { useState } from "react";
+import { Heart, ShieldCheck, Sparkles } from "lucide-react";
 import type { CompanionRelationMode, CompanionStateDto } from "../../lib/types";
 import { useCompanionStore } from "../../stores/companionStore";
+
+const INTIMATE_ACK_KEY = "ambra.intimate.boundaryAck";
+
+function loadIntimateAck(): boolean {
+  try {
+    return window.localStorage.getItem(INTIMATE_ACK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveIntimateAck(): void {
+  try {
+    window.localStorage.setItem(INTIMATE_ACK_KEY, "1");
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 export interface ModeSwitcherProps {
   companionState?: CompanionStateDto | null;
@@ -31,12 +49,19 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
   const storeState = useCompanionStore((s) => s.companionState);
   const storeSetMode = useCompanionStore((s) => s.setRelationMode);
 
+  const [intimateAck, setIntimateAck] = useState<boolean>(() =>
+    typeof window !== "undefined" ? loadIntimateAck() : false,
+  );
+
   const state = propState !== undefined ? propState : storeState;
   const activeMode: CompanionRelationMode = state?.relationMode ?? "twin";
   const moodLabel = state?.moodLabel || "平静专注";
   const valence = state?.moodValence ?? 0.15;
   const arousal = state?.moodArousal ?? 0.25;
   const tone = getMoodTone(valence);
+  const stage = state?.relationshipStage || "初识";
+  const familiarity = Math.round(state?.familiarityScore ?? 10);
+  const trust = Math.round(state?.trustScore ?? 10);
 
   const handleSelect = (mode: CompanionRelationMode) => {
     if (onSelectMode) {
@@ -84,12 +109,43 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
         <span className="ambra-mood-aura-main">
           <Sparkles size={12} />
           <span>{moodLabel}</span>
+          <span
+            className="ambra-relationship-stage-chip"
+            data-testid="relationship-stage-badge"
+            title={`熟悉度 ${familiarity}/100 · 信赖度 ${trust}/100`}
+          >
+            <Heart size={10} />
+            {stage}
+          </span>
         </span>
         <span className="ambra-mood-va">
           V {valence >= 0 ? `+${valence.toFixed(2)}` : valence.toFixed(2)} · A{" "}
           {arousal.toFixed(2)}
         </span>
       </div>
+
+      {activeMode === "intimate" && !intimateAck && (
+        <div
+          className="ambra-intimate-boundary-notice"
+          data-testid="intimate-boundary-notice"
+          role="note"
+        >
+          <ShieldCheck size={13} />
+          <span>
+            深度亲密模式仅面向成年用户，保持健康边界与现实连接；如遇情绪危机请优先联系亲友或心理援助热线 12356。
+          </span>
+          <button
+            type="button"
+            className="ambra-inline-ack-btn"
+            onClick={() => {
+              saveIntimateAck();
+              setIntimateAck(true);
+            }}
+          >
+            已知晓
+          </button>
+        </div>
+      )}
     </section>
   );
 };
