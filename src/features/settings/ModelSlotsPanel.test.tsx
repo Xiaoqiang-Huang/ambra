@@ -191,5 +191,23 @@ describe("ModelSlotsPanel", () => {
         patch: { language: "en-US" },
       });
     });
+
+    // Toggle Windows autostart and rebind global capture shortcut
+    fireEvent.click(screen.getByLabelText("开机自动启动"));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("settings_update", {
+        patch: { launchOnStartup: true },
+      });
+    });
+
+    fireEvent.change(screen.getByLabelText("闪念胶囊全局快捷键"), {
+      target: { value: "Alt+Shift+A" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "应用快捷键" }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("settings_update", {
+        patch: { globalCaptureShortcut: "Alt+Shift+A" },
+      });
+    });
   });
 });

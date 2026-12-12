@@ -324,11 +324,35 @@ impl AppState {
         &self,
         patch: serde_json::Value,
     ) -> Result<AppConfig, AmbraError> {
+        let app_handle = self
+            .app_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+
         let (prev_bridge, next) = {
             let mut cfg = self.config.write().await;
             let prev_bridge = cfg.browser_bridge.clone();
+            let prev_shortcut = cfg.global_capture_shortcut.clone();
+            let prev_launch_on_startup = cfg.launch_on_startup;
+
             let mut next = cfg.clone();
             next.apply_settings_patch(patch)?;
+
+            if let Some(ref handle) = app_handle {
+                if prev_shortcut.trim() != next.global_capture_shortcut.trim() {
+                    crate::tray::rebind_global_capture_shortcut(
+                        handle,
+                        &prev_shortcut,
+                        &next.global_capture_shortcut,
+                    )
+                    .map_err(AmbraError::Validation)?;
+                }
+                if prev_launch_on_startup != next.launch_on_startup {
+                    crate::autostart::sync_current_exe_autostart(next.launch_on_startup)?;
+                }
+            }
+
             save_config_to_disk(&self.paths.config_path, &next)?;
             *cfg = next.clone();
             (prev_bridge, next)

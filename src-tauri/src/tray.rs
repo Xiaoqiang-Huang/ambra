@@ -135,24 +135,66 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+pub fn register_global_capture_shortcut_handle<R: Runtime>(
+    app: &AppHandle<R>,
+    shortcut_str: &str,
+) -> Result<(), String> {
+    let trimmed = shortcut_str.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+
+    app.global_shortcut()
+        .on_shortcut(trimmed, move |app_handle, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                show_quick_capture_window(app_handle);
+            }
+        })
+        .map_err(|err| err.to_string())
+}
+
 pub fn register_global_capture_shortcut(app: &tauri::App, shortcut_str: &str) {
     let trimmed = shortcut_str.trim();
     if trimmed.is_empty() {
         return;
     }
 
-    if let Err(err) =
-        app.global_shortcut()
-            .on_shortcut(trimmed, move |app_handle, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    show_quick_capture_window(app_handle);
-                }
-            })
-    {
+    if let Err(err) = register_global_capture_shortcut_handle(app.handle(), trimmed) {
         eprintln!(
             "[Ambra] Warning: failed to register global shortcut '{trimmed}' (possible OS hotkey conflict): {err}"
         );
     }
+}
+
+pub fn rebind_global_capture_shortcut<R: Runtime>(
+    app: &AppHandle<R>,
+    old_shortcut: &str,
+    new_shortcut: &str,
+) -> Result<(), String> {
+    let old_trimmed = old_shortcut.trim();
+    let new_trimmed = new_shortcut.trim();
+    if old_trimmed == new_trimmed {
+        return Ok(());
+    }
+
+    if !old_trimmed.is_empty() {
+        let _ = app.global_shortcut().unregister(old_trimmed);
+    }
+
+    if new_trimmed.is_empty() {
+        return Ok(());
+    }
+
+    if let Err(err) = register_global_capture_shortcut_handle(app, new_trimmed) {
+        if !old_trimmed.is_empty() {
+            let _ = register_global_capture_shortcut_handle(app, old_trimmed);
+        }
+        return Err(format!(
+            "Failed to register global shortcut '{new_trimmed}': {err}"
+        ));
+    }
+
+    Ok(())
 }
 
 pub fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {

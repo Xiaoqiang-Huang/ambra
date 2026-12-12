@@ -65,6 +65,7 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
     Partial<Record<AiSlotName, AiConnectionTestResult>>
   >({});
   const [ollamaUrl, setOllamaUrl] = useState("http://127.0.0.1:11434");
+  const [shortcutDraft, setShortcutDraft] = useState("Ctrl+Shift+Space");
 
   useEffect(() => {
     if (!config) {
@@ -84,6 +85,7 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
       vision: config.aiSlots?.vision ?? DEFAULT_SLOT,
       embedding: config.aiSlots?.embedding ?? DEFAULT_SLOT,
     });
+    setShortcutDraft(config.globalCaptureShortcut ?? "Ctrl+Shift+Space");
   }, [config]);
 
   const updateDraftSlot = (
@@ -138,8 +140,34 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
     await updateSettings({ language });
   };
 
+  const handleToggleLaunchOnStartup = async (checked: boolean) => {
+    const updated = await updateSettings({ launchOnStartup: checked });
+    if (updated) {
+      toast.success(checked ? "已开启 Windows 开机自启" : "已关闭 Windows 开机自启");
+    }
+  };
+
+  const handleToggleMinimizeToTray = async (checked: boolean) => {
+    const updated = await updateSettings({ minimizeToTrayOnClose: checked });
+    if (updated) {
+      toast.success(checked ? "关闭窗口将最小化到系统托盘" : "关闭窗口将直接退出应用");
+    }
+  };
+
+  const handleSaveGlobalShortcut = async () => {
+    const trimmed = shortcutDraft.trim();
+    const updated = await updateSettings({ globalCaptureShortcut: trimmed });
+    if (updated) {
+      toast.success(
+        trimmed ? `全局快捷键已即时更新为 ${trimmed}` : "已清除全局闪念快捷键",
+      );
+    }
+  };
+
   const activeTheme: ThemeMode = config?.theme ?? theme;
   const activeLanguage: LanguageCode = config?.language ?? "zh-CN";
+  const launchOnStartup = config?.launchOnStartup ?? false;
+  const minimizeToTrayOnClose = config?.minimizeToTrayOnClose ?? true;
 
   return (
     <div className="ambra-gallery-paper ambra-settings-panel" data-testid="model-slots-panel">
@@ -183,6 +211,50 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
               <option value="en-US">English (en-US)</option>
             </select>
           </label>
+        </div>
+
+        <div className="ambra-form-grid" style={{ marginTop: 14 }}>
+          <label className="ambra-switch">
+            <input
+              type="checkbox"
+              aria-label="开机自动启动"
+              checked={launchOnStartup}
+              onChange={(e) => void handleToggleLaunchOnStartup(e.target.checked)}
+            />
+            <span>开机自动启动（写入当前用户启动项）</span>
+          </label>
+
+          <label className="ambra-switch">
+            <input
+              type="checkbox"
+              aria-label="关闭窗口最小化到托盘"
+              checked={minimizeToTrayOnClose}
+              onChange={(e) => void handleToggleMinimizeToTray(e.target.checked)}
+            />
+            <span>关闭窗口时最小化到系统托盘</span>
+          </label>
+
+          <div className="ambra-field">
+            <span className="ambra-field-label">闪念胶囊全局快捷键</span>
+            <div className="ambra-field-row">
+              <input
+                type="text"
+                className="ambra-input"
+                aria-label="闪念胶囊全局快捷键"
+                placeholder="例如 Ctrl+Shift+Space"
+                value={shortcutDraft}
+                onChange={(e) => setShortcutDraft(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={loading}
+                onClick={() => void handleSaveGlobalShortcut()}
+              >
+                应用快捷键
+              </Button>
+            </div>
+          </div>
         </div>
       </GlassCard>
 
