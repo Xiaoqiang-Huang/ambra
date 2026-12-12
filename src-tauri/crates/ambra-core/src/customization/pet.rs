@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    contains_rel, ext_of, install_scanned, io_err, pack_err, path_string, read_json_manifest,
-    remove_pack_dir, require_pack_id, scan_source_dir, unique_id_from_name,
+    contains_rel, ext_of, install_scanned, io_err, is_valid_pack_id, pack_err, path_string,
+    read_json_manifest, remove_pack_dir, require_pack_id, scan_source_dir, unique_id_from_name,
     validate_relative_asset, validate_text_field, write_json_pretty,
 };
 use crate::AmbraError;
@@ -20,10 +20,12 @@ pub const PET_EMOTIONS: &[&str] = &[
     "idle", "happy", "thinking", "working", "shy", "focus", "sleepy",
 ];
 pub const PET_IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "apng"];
-/// Images + Live2D runtime files (`.moc3`, `.model3.json`, `.motion3.json`, `.exp3.json`,
+pub const PET_AUDIO_EXT: &[&str] = &["mp3", "wav", "ogg"];
+/// Images + audio + Live2D runtime files (`.moc3`, `.model3.json`, `.motion3.json`, `.exp3.json`,
 /// `.physics3.json` are all covered by `moc3`/`json`; `moc`/`mtn` cover Cubism 2 models).
 pub const PET_ALLOWED_EXT: &[&str] = &[
-    "json", "png", "jpg", "jpeg", "webp", "gif", "apng", "moc3", "moc", "mtn", "md", "txt",
+    "json", "png", "jpg", "jpeg", "webp", "gif", "apng", "mp3", "wav", "ogg", "moc3", "moc", "mtn",
+    "md", "txt",
 ];
 const MAX_LINES_PER_KIND: usize = 50;
 
@@ -37,11 +39,32 @@ const TEMPLATE_PET_README: &str =
 pub enum PetRenderer {
     #[default]
     Sprite,
+    Spritesheet,
     Live2d,
 }
 
 fn default_sprite_size() -> u32 {
     180
+}
+
+fn default_sheet_cols() -> u32 {
+    8
+}
+
+fn default_sheet_rows() -> u32 {
+    9
+}
+
+fn default_sheet_frame_width() -> u32 {
+    192
+}
+
+fn default_sheet_frame_height() -> u32 {
+    208
+}
+
+fn default_sheet_fps() -> u32 {
+    8
 }
 
 fn default_scale() -> f64 {
@@ -60,6 +83,48 @@ pub struct PetSpriteSpec {
     pub width: u32,
     #[serde(default = "default_sprite_size")]
     pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PetSpriteSheetRow {
+    pub row: u32,
+    pub frames: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PetSpriteSheetSpec {
+    pub image: String,
+    #[serde(default = "default_sheet_cols")]
+    pub cols: u32,
+    #[serde(default = "default_sheet_rows")]
+    pub rows: u32,
+    #[serde(default = "default_sheet_frame_width")]
+    pub frame_width: u32,
+    #[serde(default = "default_sheet_frame_height")]
+    pub frame_height: u32,
+    #[serde(default = "default_sheet_fps")]
+    pub fps: u32,
+    pub states: BTreeMap<String, PetSpriteSheetRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    #[serde(default)]
+    pub pixelated: bool,
+}
+
+/// Default emotion-to-row mapping for standard Codex / DSH `8x9` (`192x208`) sprite sheets.
+/// Frame counts match the populated cells of each row so trailing transparent cells never flash.
+fn codex_default_sheet_states() -> BTreeMap<String, PetSpriteSheetRow> {
+    BTreeMap::from([
+        ("idle".into(), PetSpriteSheetRow { row: 0, frames: 6 }),
+        ("focus".into(), PetSpriteSheetRow { row: 1, frames: 8 }),
+        ("shy".into(), PetSpriteSheetRow { row: 3, frames: 4 }),
+        ("happy".into(), PetSpriteSheetRow { row: 4, frames: 5 }),
+        ("sleepy".into(), PetSpriteSheetRow { row: 6, frames: 6 }),
+        ("working".into(), PetSpriteSheetRow { row: 7, frames: 6 }),
+        ("thinking".into(), PetSpriteSheetRow { row: 8, frames: 6 }),
+    ])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -102,6 +167,8 @@ pub struct PetManifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite: Option<PetSpriteSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spritesheet: Option<PetSpriteSheetSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live2d: Option<PetLive2dSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<PetEffects>,
@@ -117,6 +184,12 @@ pub struct PetPackDto {
     pub dir: String,
     /// Absolute image path per emotion (sprite renderer only).
     pub state_paths: BTreeMap<String, String>,
+    /// Absolute sprite-sheet image path (spritesheet renderer only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spritesheet_path: Option<String>,
+    /// Optional absolute sound file path (spritesheet renderer only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_path: Option<String>,
     /// Absolute Live2D model json path (live2d renderer only).
     pub model_path: Option<String>,
 }
@@ -185,6 +258,51 @@ pub fn validate_pet_manifest(m: &PetManifest) -> Result<(), AmbraError> {
                 return Err(pack_err("sprite.width/height must be within 32..=1024"));
             }
         }
+        PetRenderer::Spritesheet => {
+            let sheet = m.spritesheet.as_ref().ok_or_else(|| {
+                pack_err("Spritesheet characters require a 'spritesheet' section")
+            })?;
+            validate_relative_asset(&sheet.image, PET_IMAGE_EXT)?;
+            if let Some(sound) = &sheet.sound {
+                validate_relative_asset(sound, PET_AUDIO_EXT)?;
+            }
+            if !(1..=32).contains(&sheet.cols) || !(1..=32).contains(&sheet.rows) {
+                return Err(pack_err("spritesheet.cols/rows must be within 1..=32"));
+            }
+            if !(16..=1024).contains(&sheet.frame_width)
+                || !(16..=1024).contains(&sheet.frame_height)
+            {
+                return Err(pack_err(
+                    "spritesheet.frameWidth/frameHeight must be within 16..=1024",
+                ));
+            }
+            if !(1..=30).contains(&sheet.fps) {
+                return Err(pack_err("spritesheet.fps must be within 1..=30"));
+            }
+            if !sheet.states.contains_key("idle") {
+                return Err(pack_err("spritesheet.states.idle is required"));
+            }
+            for (emotion, row_spec) in &sheet.states {
+                if !PET_EMOTIONS.contains(&emotion.as_str()) {
+                    return Err(pack_err(format!(
+                        "Unknown emotion '{emotion}' (allowed: {})",
+                        PET_EMOTIONS.join(", ")
+                    )));
+                }
+                if row_spec.row >= sheet.rows {
+                    return Err(pack_err(format!(
+                        "spritesheet.states.{emotion}.row ({}) must be < rows ({})",
+                        row_spec.row, sheet.rows
+                    )));
+                }
+                if row_spec.frames == 0 || row_spec.frames > sheet.cols {
+                    return Err(pack_err(format!(
+                        "spritesheet.states.{emotion}.frames ({}) must be within 1..={}",
+                        row_spec.frames, sheet.cols
+                    )));
+                }
+            }
+        }
         PetRenderer::Live2d => {
             let l2d = m
                 .live2d
@@ -215,6 +333,17 @@ fn referenced_assets(m: &PetManifest) -> Vec<String> {
             .as_ref()
             .map(|s| s.states.values().cloned().collect())
             .unwrap_or_default(),
+        PetRenderer::Spritesheet => m
+            .spritesheet
+            .as_ref()
+            .map(|s| {
+                let mut out = vec![s.image.clone()];
+                if let Some(sound) = &s.sound {
+                    out.push(sound.clone());
+                }
+                out
+            })
+            .unwrap_or_default(),
         PetRenderer::Live2d => m
             .live2d
             .as_ref()
@@ -235,6 +364,17 @@ fn to_dto(dir: &Path, manifest: PetManifest) -> PetPackDto {
                 .collect()
         })
         .unwrap_or_default();
+    let spritesheet_path = manifest
+        .spritesheet
+        .as_ref()
+        .filter(|_| manifest.renderer == PetRenderer::Spritesheet)
+        .map(|s| path_string(&dir.join(&s.image)));
+    let sound_path = manifest
+        .spritesheet
+        .as_ref()
+        .filter(|_| manifest.renderer == PetRenderer::Spritesheet)
+        .and_then(|s| s.sound.as_ref())
+        .map(|snd| path_string(&dir.join(snd)));
     let model_path = manifest
         .live2d
         .as_ref()
@@ -244,6 +384,8 @@ fn to_dto(dir: &Path, manifest: PetManifest) -> PetPackDto {
         manifest,
         dir: path_string(dir),
         state_paths,
+        spritesheet_path,
+        sound_path,
         model_path,
     }
 }
@@ -280,8 +422,288 @@ pub fn list_pets(root: &Path) -> Result<Vec<PetPackDto>, AmbraError> {
     Ok(out)
 }
 
-/// Validates a character folder authored by the user and copies it into `root`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CodexPetJson {
+    id: Option<String>,
+    display_name: Option<String>,
+    name: Option<String>,
+    spritesheet_path: Option<String>,
+}
+
+#[derive(Debug)]
+struct DetectedCommunitySheet {
+    preferred_id: Option<String>,
+    display_name: String,
+    author: String,
+    sheet_abs: PathBuf,
+    sound_abs: Option<PathBuf>,
+}
+
+fn is_regular_file_with_ext(path: &Path, allowed_ext: &[&str]) -> Result<u64, AmbraError> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| io_err(&format!("Cannot read '{}'", path.display()), e))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(pack_err(format!(
+            "Asset '{}' must be a regular file (symlinks are not allowed)",
+            path.display()
+        )));
+    }
+    let ext = ext_of(path).unwrap_or_default();
+    if !allowed_ext.contains(&ext.as_str()) {
+        return Err(pack_err(format!(
+            "Asset '{}' has an unsupported extension",
+            path.display()
+        )));
+    }
+    Ok(meta.len())
+}
+
+fn find_first_audio_in(dirs: &[PathBuf]) -> Option<PathBuf> {
+    for dir in dirs {
+        for stem in ["voice", "sound", "complete", "sfx"] {
+            for ext in PET_AUDIO_EXT {
+                let candidate = dir.join(format!("{stem}.{ext}"));
+                if std::fs::symlink_metadata(&candidate)
+                    .map(|m| m.is_file() && !m.file_type().is_symlink())
+                    .unwrap_or(false)
+                {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_codex_pet_dir(
+    dir: &Path,
+    fallback_audio_root: &Path,
+) -> Result<Option<DetectedCommunitySheet>, AmbraError> {
+    let manifest_path = dir.join(PET_MANIFEST);
+    let Ok(meta) = std::fs::symlink_metadata(&manifest_path) else {
+        return Ok(None);
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 256 * 1024 {
+        return Ok(None);
+    }
+    let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+        return Ok(None);
+    };
+    let raw = raw.trim_start_matches('\u{feff}');
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Ok(None);
+    };
+    // Ambra native packs always include "schema"; defer those to the standard validator.
+    if val.get("schema").is_some() {
+        return Ok(None);
+    }
+    let Ok(codex) = serde_json::from_value::<CodexPetJson>(val) else {
+        return Ok(None);
+    };
+    let Some(rel_sheet) = codex.spritesheet_path else {
+        return Ok(None);
+    };
+    let clean_rel = validate_relative_asset(&rel_sheet, PET_IMAGE_EXT)?;
+    let sheet_abs = dir.join(&clean_rel);
+    let display_name = codex
+        .display_name
+        .or(codex.name)
+        .or_else(|| dir.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "Codex Pet".to_string());
+    let sound_abs = find_first_audio_in(&[
+        dir.to_path_buf(),
+        dir.join("assets"),
+        fallback_audio_root.join("assets"),
+    ]);
+    Ok(Some(DetectedCommunitySheet {
+        preferred_id: codex.id,
+        display_name,
+        author: "Codex Community".to_string(),
+        sheet_abs,
+        sound_abs,
+    }))
+}
+
+fn detect_community_spritesheet(src: &Path) -> Result<Option<DetectedCommunitySheet>, AmbraError> {
+    // 1. Direct Codex pet folder (e.g. `pets/tieshan-kun/` with Codex `pet.json` + `spritesheet.webp`)
+    if let Some(found) = parse_codex_pet_dir(src, src)? {
+        return Ok(Some(found));
+    }
+    // 2. Cloned Codex repo root containing `pets/<subid>/pet.json`
+    let pets_sub = src.join("pets");
+    if std::fs::symlink_metadata(&pets_sub)
+        .map(|m| m.is_dir() && !m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        let mut subdirs: Vec<PathBuf> = std::fs::read_dir(&pets_sub)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                e.file_type()
+                    .map(|t| t.is_dir() && !t.is_symlink())
+                    .unwrap_or(false)
+            })
+            .map(|e| e.path())
+            .collect();
+        subdirs.sort();
+        for sub in subdirs {
+            if let Some(found) = parse_codex_pet_dir(&sub, src)? {
+                return Ok(Some(found));
+            }
+        }
+    }
+    // 3. DSH / raw sprite-sheet folder (`spritesheet.webp` or `assets/spritesheet.webp`)
+    for dir in [src.to_path_buf(), src.join("assets")] {
+        for ext in ["webp", "png", "gif", "apng"] {
+            let candidate = dir.join(format!("spritesheet.{ext}"));
+            if std::fs::symlink_metadata(&candidate).is_ok() {
+                let mut display_name = src
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "SpriteSheet Pet".to_string());
+                let pkg_json = src.join("kunpet.package.json");
+                if let Ok(raw) = std::fs::read_to_string(&pkg_json) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(
+                        raw.trim_start_matches('\u{feff}'),
+                    ) {
+                        if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
+                            let trimmed = n.trim();
+                            if !trimmed.is_empty() && trimmed.chars().count() <= 40 {
+                                display_name = trimmed.to_string();
+                            }
+                        }
+                    }
+                }
+                let sound_abs = find_first_audio_in(&[src.to_path_buf(), src.join("assets")]);
+                return Ok(Some(DetectedCommunitySheet {
+                    preferred_id: None,
+                    display_name,
+                    author: "Community Pack".to_string(),
+                    sheet_abs: candidate,
+                    sound_abs,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn install_detected_community_sheet(
+    root: &Path,
+    detected: DetectedCommunitySheet,
+) -> Result<PetPackDto, AmbraError> {
+    let mut total_bytes = is_regular_file_with_ext(&detected.sheet_abs, PET_IMAGE_EXT)?;
+    let sheet_ext = ext_of(&detected.sheet_abs).unwrap_or_else(|| "webp".into());
+    let sheet_rel = format!("spritesheet.{sheet_ext}");
+
+    let sound_rel = if let Some(ref snd) = detected.sound_abs {
+        total_bytes = total_bytes.saturating_add(is_regular_file_with_ext(snd, PET_AUDIO_EXT)?);
+        let snd_ext = ext_of(snd).unwrap_or_else(|| "mp3".into());
+        Some(format!("sound.{snd_ext}"))
+    } else {
+        None
+    };
+
+    if total_bytes > PET_MAX_BYTES {
+        return Err(pack_err(format!(
+            "Pack exceeds the size limit of {} MB",
+            PET_MAX_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let id = match detected.preferred_id.as_deref().map(str::trim) {
+        Some(pid) if is_valid_pack_id(pid) => pid.to_string(),
+        _ => unique_id_from_name(root, &detected.display_name, "pet"),
+    };
+    let clean_name: String = detected
+        .display_name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(40)
+        .collect();
+    let display_name = if clean_name.is_empty() {
+        id.clone()
+    } else {
+        clean_name
+    };
+
+    let manifest = PetManifest {
+        schema: PET_SCHEMA,
+        id: id.clone(),
+        name: display_name,
+        author: detected.author,
+        version: default_version(),
+        renderer: PetRenderer::Spritesheet,
+        sprite: None,
+        spritesheet: Some(PetSpriteSheetSpec {
+            image: sheet_rel.clone(),
+            cols: default_sheet_cols(),
+            rows: default_sheet_rows(),
+            frame_width: default_sheet_frame_width(),
+            frame_height: default_sheet_frame_height(),
+            fps: default_sheet_fps(),
+            states: codex_default_sheet_states(),
+            sound: sound_rel.clone(),
+            pixelated: false,
+        }),
+        live2d: None,
+        effects: Some(PetEffects {
+            hologram: false,
+            float: false,
+        }),
+        lines: None,
+    };
+    validate_pet_manifest(&manifest)?;
+
+    std::fs::create_dir_all(root).map_err(|e| io_err("Cannot create pack root", e))?;
+    let staging = root.join(format!(".staging-{id}-{}", ulid::Ulid::new()));
+    std::fs::create_dir_all(&staging).map_err(|e| io_err("Cannot create staging folder", e))?;
+    let result = (|| {
+        std::fs::copy(&detected.sheet_abs, staging.join(&sheet_rel))
+            .map_err(|e| io_err("Cannot copy spritesheet", e))?;
+        if let (Some(snd_abs), Some(snd_rel)) = (&detected.sound_abs, &sound_rel) {
+            std::fs::copy(snd_abs, staging.join(snd_rel))
+                .map_err(|e| io_err("Cannot copy pet sound", e))?;
+        }
+        write_json_pretty(&staging.join(PET_MANIFEST), &manifest)?;
+        let target = root.join(&id);
+        if target.exists() {
+            remove_pack_dir(root, &id)?;
+        }
+        std::fs::rename(&staging, &target).map_err(|e| io_err("Cannot finalize pack", e))?;
+        Ok(target)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(err);
+    }
+    let dir = result.unwrap();
+    Ok(to_dto(&dir, manifest))
+}
+
+/// Validates a character folder authored by the user (native Ambra `pet.json`, Codex `8x9`
+/// sprite-sheet pack, or DSH `assets/spritesheet.webp` repo) and copies it into `root`.
 pub fn install_pet_from_dir(root: &Path, src: &Path) -> Result<PetPackDto, AmbraError> {
+    let meta = std::fs::symlink_metadata(src)
+        .map_err(|e| io_err(&format!("Cannot read pack folder '{}'", src.display()), e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(pack_err(format!(
+            "Pack source '{}' must be a real folder (symlinks are not allowed)",
+            src.display()
+        )));
+    }
+
+    // Detect community Codex / DSH sprite-sheet folders first so repo-level files like
+    // `install.ps1` or `LICENSE` do not block importing their validated spritesheet assets.
+    if let Some(detected) = detect_community_spritesheet(src)? {
+        return install_detected_community_sheet(root, detected);
+    }
+
     let files = scan_source_dir(src, PET_ALLOWED_EXT, PET_MAX_BYTES)?;
     let manifest: PetManifest = read_json_manifest(&src.join(PET_MANIFEST))?;
     validate_pet_manifest(&manifest)?;
@@ -344,6 +766,7 @@ pub fn create_pet_from_images(
             width: default_sprite_size(),
             height: default_sprite_size(),
         }),
+        spritesheet: None,
         live2d: None,
         effects: Some(req.effects.clone()),
         lines: None,
@@ -455,6 +878,7 @@ mod tests {
             version: "1.0.0".into(),
             renderer: PetRenderer::Live2d,
             sprite: None,
+            spritesheet: None,
             live2d: Some(PetLive2dSpec {
                 model: "model/x.model3.json".into(),
                 scale: 1.0,
@@ -491,5 +915,113 @@ mod tests {
             ..Default::default()
         };
         assert!(validate_lines(&lines).is_err());
+    }
+
+    #[test]
+    fn spritesheet_manifest_and_community_auto_import() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("pets");
+
+        // 1. Native Ambra spritesheet pack
+        let native = tmp.path().join("native-sheet");
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(native.join("sheet.webp"), b"RIFFxxxxWEBP").unwrap();
+        std::fs::write(native.join("ding.mp3"), b"ID3").unwrap();
+        let mut m = PetManifest {
+            schema: 1,
+            id: "my-sheet".into(),
+            name: "Sheet Pet".into(),
+            author: "User".into(),
+            version: "1.0.0".into(),
+            renderer: PetRenderer::Spritesheet,
+            sprite: None,
+            spritesheet: Some(PetSpriteSheetSpec {
+                image: "sheet.webp".into(),
+                cols: 8,
+                rows: 9,
+                frame_width: 192,
+                frame_height: 208,
+                fps: 8,
+                states: codex_default_sheet_states(),
+                sound: Some("ding.mp3".into()),
+                pixelated: true,
+            }),
+            live2d: None,
+            effects: None,
+            lines: None,
+        };
+        write_json_pretty(&native.join(PET_MANIFEST), &m).unwrap();
+        let dto = install_pet_from_dir(&root, &native).unwrap();
+        assert_eq!(dto.manifest.renderer, PetRenderer::Spritesheet);
+        assert!(dto.spritesheet_path.unwrap().ends_with("sheet.webp"));
+        assert!(dto.sound_path.unwrap().ends_with("ding.mp3"));
+
+        // Invalid row/frame bounds rejected
+        m.spritesheet
+            .as_mut()
+            .unwrap()
+            .states
+            .insert("happy".into(), PetSpriteSheetRow { row: 99, frames: 2 });
+        assert!(validate_pet_manifest(&m).is_err());
+        m.spritesheet
+            .as_mut()
+            .unwrap()
+            .states
+            .insert("happy".into(), PetSpriteSheetRow { row: 1, frames: 9 });
+        assert!(validate_pet_manifest(&m).is_err());
+
+        // 2. Cloned Codex repo root (e.g. cxk-codex-pet) with install.ps1 / LICENSE ignored
+        let codex_repo = tmp.path().join("cxk-codex-pet");
+        let pet_dir = codex_repo.join("pets").join("tieshan-kun");
+        std::fs::create_dir_all(&pet_dir).unwrap();
+        std::fs::write(codex_repo.join("install.ps1"), b"echo hi").unwrap();
+        std::fs::write(codex_repo.join("LICENSE"), b"MIT").unwrap();
+        std::fs::write(pet_dir.join("spritesheet.webp"), b"RIFFxxxxWEBP").unwrap();
+        std::fs::write(
+            pet_dir.join("pet.json"),
+            r#"{"id":"tieshan-kun","displayName":"TieShan Kun","spritesheetPath":"spritesheet.webp"}"#,
+        )
+        .unwrap();
+        let codex_dto = install_pet_from_dir(&root, &codex_repo).unwrap();
+        assert_eq!(codex_dto.manifest.id, "tieshan-kun");
+        assert_eq!(codex_dto.manifest.name, "TieShan Kun");
+        assert_eq!(codex_dto.manifest.renderer, PetRenderer::Spritesheet);
+        assert!(!Path::new(&codex_dto.dir).join("install.ps1").exists());
+        assert!(codex_dto
+            .spritesheet_path
+            .unwrap()
+            .ends_with("spritesheet.webp"));
+
+        // 3. DSH repo layout (`assets/spritesheet.webp` + `assets/voice.mp3` + `kunpet.package.json`)
+        let dsh_repo = tmp.path().join("dsh-kun-like-pet");
+        std::fs::create_dir_all(dsh_repo.join("assets")).unwrap();
+        std::fs::write(
+            dsh_repo.join("assets").join("spritesheet.webp"),
+            b"RIFFxxxxWEBP",
+        )
+        .unwrap();
+        std::fs::write(dsh_repo.join("assets").join("voice.mp3"), b"ID3VOICE").unwrap();
+        std::fs::write(
+            dsh_repo.join("kunpet.package.json"),
+            r#"{"name":"Kun Like 桌宠"}"#,
+        )
+        .unwrap();
+        let dsh_dto = install_pet_from_dir(&root, &dsh_repo).unwrap();
+        assert_eq!(dsh_dto.manifest.name, "Kun Like 桌宠");
+        assert!(dsh_dto
+            .spritesheet_path
+            .unwrap()
+            .ends_with("spritesheet.webp"));
+        assert!(dsh_dto.sound_path.unwrap().ends_with("sound.mp3"));
+
+        // 4. Codex path traversal attempt rejected
+        let evil = tmp.path().join("evil-codex");
+        std::fs::create_dir_all(&evil).unwrap();
+        std::fs::write(
+            evil.join("pet.json"),
+            r#"{"id":"evil","displayName":"Evil","spritesheetPath":"../outside.webp"}"#,
+        )
+        .unwrap();
+        assert!(install_pet_from_dir(&root, &evil).is_err());
     }
 }

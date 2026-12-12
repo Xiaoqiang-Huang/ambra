@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockInvoke = vi.fn();
@@ -17,6 +17,7 @@ import type { PetPackDto, ThemePackDto } from "../../lib/types";
 import { usePetStore } from "../../stores/petStore";
 import { useThemeStore } from "../../stores/themeStore";
 import { SpritePet } from "../pet/SpritePet";
+import { SpriteSheetPet } from "../pet/SpriteSheetPet";
 import { AppearanceThemePanel } from "./AppearanceThemePanel";
 import { PetCharacterPanel } from "./PetCharacterPanel";
 
@@ -58,6 +59,38 @@ const SAMPLE_PET: PetPackDto = {
     idle: "D:/AppData/Ambra/pets/my-mascot/idle.gif",
     happy: "D:/AppData/Ambra/pets/my-mascot/happy.gif",
   },
+  modelPath: null,
+};
+
+const SAMPLE_SHEET_PET: PetPackDto = {
+  manifest: {
+    schema: 1,
+    id: "tieshan-kun",
+    name: "TieShan Kun",
+    author: "Codex Community",
+    version: "1.0.0",
+    renderer: "spritesheet",
+    spritesheet: {
+      image: "spritesheet.webp",
+      cols: 8,
+      rows: 9,
+      frameWidth: 192,
+      frameHeight: 208,
+      fps: 10,
+      states: {
+        idle: { row: 0, frames: 6 },
+        happy: { row: 4, frames: 5 },
+        working: { row: 7, frames: 6 },
+      },
+      sound: "sound.mp3",
+      pixelated: true,
+    },
+    effects: { hologram: false, float: true },
+  },
+  dir: "D:/AppData/Ambra/pets/tieshan-kun",
+  statePaths: {},
+  spritesheetPath: "D:/AppData/Ambra/pets/tieshan-kun/spritesheet.webp",
+  soundPath: "D:/AppData/Ambra/pets/tieshan-kun/sound.mp3",
   modelPath: null,
 };
 
@@ -309,5 +342,102 @@ describe("AppearanceThemePanel, PetCharacterPanel & SpritePet", () => {
     expect(onPoke).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(sprite, { key: "Enter" });
     expect(onPat).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders spritesheet character cards and SpriteSheetPet frame stepping + sound toggle", async () => {
+    vi.useFakeTimers();
+    try {
+      const onPat = vi.fn();
+      const onPoke = vi.fn();
+      const { rerender } = render(
+        <SpriteSheetPet
+          character={SAMPLE_SHEET_PET}
+          emotion="working"
+          motion="bounce"
+          onPatHead={onPat}
+          onPokeCheek={onPoke}
+        />,
+      );
+
+      const sheetEl = screen.getByTestId("spritesheet-pet");
+      expect(sheetEl).toHaveAttribute("data-row", "7");
+      expect(sheetEl).toHaveAttribute("data-frame", "0");
+
+      act(() => {
+        vi.advanceTimersByTime(110);
+      });
+      expect(sheetEl).toHaveAttribute("data-frame", "1");
+
+      // Fallback to idle row for unmapped emotion
+      rerender(
+        <SpriteSheetPet
+          character={SAMPLE_SHEET_PET}
+          emotion="sleepy"
+          motion="none"
+          onPatHead={onPat}
+          onPokeCheek={onPoke}
+        />,
+      );
+      expect(sheetEl).toHaveAttribute("data-row", "0");
+
+      // Transitioning from working -> happy triggers completion audio hook safely
+      rerender(
+        <SpriteSheetPet
+          character={SAMPLE_SHEET_PET}
+          emotion="working"
+          motion="none"
+          onPatHead={onPat}
+          onPokeCheek={onPoke}
+        />,
+      );
+      rerender(
+        <SpriteSheetPet
+          character={SAMPLE_SHEET_PET}
+          emotion="happy"
+          motion="sparkle"
+          onPatHead={onPat}
+          onPokeCheek={onPoke}
+        />,
+      );
+      expect(sheetEl).toHaveAttribute("data-row", "4");
+
+      vi.spyOn(sheetEl, "getBoundingClientRect").mockReturnValue({
+        top: 0,
+        left: 0,
+        bottom: 180,
+        right: 180,
+        width: 180,
+        height: 180,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      fireEvent.click(sheetEl, { clientY: 20 });
+      expect(onPat).toHaveBeenCalledTimes(1);
+      fireEvent.click(sheetEl, { clientY: 140 });
+      expect(onPoke).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(sheetEl, { key: " " });
+      expect(onPat).toHaveBeenCalledTimes(2);
+
+      // Mute / unmute button stops propagation
+      const soundBtn = screen.getByTestId("spritesheet-sound-btn");
+      fireEvent.click(soundBtn);
+      expect(soundBtn).toHaveAttribute("aria-label", "开启桌宠提示音");
+      fireEvent.click(soundBtn);
+      expect(soundBtn).toHaveAttribute("aria-label", "静音桌宠提示音");
+      expect(onPat).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "pet_list") return [SAMPLE_SHEET_PET];
+      return null;
+    });
+    render(<PetCharacterPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("pet-card-tieshan-kun")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("精灵图动画 · 含音效")).toBeInTheDocument();
   });
 });

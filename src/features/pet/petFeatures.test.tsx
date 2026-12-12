@@ -265,5 +265,39 @@ describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance e
     expect(screen.getByTestId("desktop-pet-minimized")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("唤醒桌宠"));
     expect(screen.getByTestId("desktop-pet-widget")).toBeInTheDocument();
+
+    // 6. Active spritesheet character renders SpriteSheetPet in DesktopPetWidget
+    act(() => {
+      usePetStore.setState({
+        characterId: "tieshan-kun",
+        characters: [
+          {
+            manifest: {
+              schema: 1,
+              id: "tieshan-kun",
+              name: "TieShan Kun",
+              author: "Codex",
+              version: "1.0.0",
+              renderer: "spritesheet",
+              spritesheet: {
+                image: "spritesheet.webp",
+                cols: 8,
+                rows: 9,
+                frameWidth: 192,
+                frameHeight: 208,
+                fps: 8,
+                states: { idle: { row: 0, frames: 6 }, happy: { row: 4, frames: 5 } },
+              },
+            },
+            dir: "D:/pets/tieshan-kun",
+            statePaths: {},
+            spritesheetPath: "D:/pets/tieshan-kun/spritesheet.webp",
+            soundPath: null,
+            modelPath: null,
+          },
+        ],
+      });
+    });
+    expect(screen.getByTestId("spritesheet-pet")).toBeInTheDocument();
   });
 });

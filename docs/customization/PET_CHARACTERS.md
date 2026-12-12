@@ -1,6 +1,6 @@
 # Ambra 自定义桌宠角色制作与部署指南
 
-Ambra 默认内置纯原创矢量篮球桌宠，同时支持你使用自己拥有使用权的静态图片、透明动图（GIF / WebP / APNG）或 Live2D 模型（`.model3.json`），制作并部署专属桌面陪伴角色。
+Ambra 默认内置 7 态写实全透明 WebP 原创篮球练习生立绘，同时支持你使用自己拥有使用权的静态图片、透明动图（GIF / WebP / APNG）、**社区 Codex / DSH `8×9` 精灵图动画包**，或 Live2D 模型（`.model3.json`），制作并部署专属桌面陪伴角色。
 
 > **版权提示**：请仅在个人本地使用你拥有合法授权的素材，切勿将未获授权的第三方版权角色素材上传至公开仓库或对外再分发。
 
@@ -61,7 +61,21 @@ Ambra 默认内置纯原创矢量篮球桌宠，同时支持你使用自己拥�
 
 ---
 
-## 二、导入本地 Live2D 角色包
+## 二、一键导入 GitHub 社区 Codex / DSH 二创精灵图桌宠（`8×9` 帧动画 + 可选语音）
+
+Ambra 原生兼容社区广泛流行的 **OpenAI Codex 桌宠格式（`8 列 × 9 行`，单格 `192×208`）** 与 **DSH 精灵图仓库结构**（例如社区二创仓库 `cxk-codex-pet`、`dsh-kun-like-pet`、`awesome-codex-pet` 收录的任意角色包）：
+
+1. 将你喜欢的社区桌宠仓库下载或 `git clone` 到本地电脑任意目录。
+2. 打开 Ambra → **系统设置 → 桌宠角色 → 导入角色文件夹**。
+3. 直接选中以下任意一种目录，Ambra 会自动识别并安全导入精灵图与可选完成提示音（自动跳过无关脚本文件）：
+   - Codex 仓库根目录（含 `pets/<id>/pet.json` 与 `spritesheet.webp`）
+   - 单个 Codex 桌宠目录（含 Codex 格式 `pet.json` 与 `spritesheet.webp`）
+   - DSH 仓库目录或 `assets/` 目录（含 `spritesheet.webp` / `spritesheet.png` 及可选 `voice.mp3`）
+4. 也支持自行编写标准 Ambra `renderer: "spritesheet"` 的 `pet.json`，自由指定 `cols` / `rows` / `fps` / 每行有效帧数 `frames` 与 `sound` 音效路径。
+
+---
+
+## 三、导入本地 Live2D 角色包
 
 将合法获取的 Cubism 2/3/4/5 模型目录整理为：
 ```json
@@ -82,8 +96,8 @@ Ambra 默认内置纯原创矢量篮球桌宠，同时支持你使用自己拥�
 
 ---
 
-## 三、支持的情绪状态与安全限制
+## 四、支持的情绪状态与安全限制
 
 - **7 种情绪键**：`idle`（待机，必填）、`happy`（开心/摸头）、`thinking`（思考）、`working`（Pi Agent 执行工具）、`shy`（害羞/戳一戳）、`focus`（25 分钟专注番茄钟）、`sleepy`（犯困）。
 - **安装目录**：`%APPDATA%\Ambra\pets\<id>\`（便携模式为 `data\pets\<id>\`）。
-- **体积与扩展名约束**：单个角色包总大小 ≤ `60 MB`，禁止符号链接与路径穿越；支持图片（`png/jpg/jpeg/webp/gif/apng`）与 Live2D 资产（`json/moc/moc3/mtn/physics/pose/exp/motion3/exp3/physics3/cdi3`）。
+- **体积与扩展名约束**：单个角色包总大小 ≤ `60 MB`，禁止符号链接与路径穿越；支持图片（`png/jpg/jpeg/webp/gif/apng`）、提示音（`mp3/wav/ogg`）与 Live2D 资产（`json/moc/moc3/mtn/physics/pose/exp/motion3/exp3/physics3/cdi3`）。

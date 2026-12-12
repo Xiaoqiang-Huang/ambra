@@ -4714,6 +4714,12 @@ body,
   object-fit: contain;
 }
 
+.ambra-pet-sheet-thumb {
+  height: 100%;
+  max-width: 100%;
+  background-repeat: no-repeat;
+}
+
 .ambra-pet-card-thumb span {
   font-size: 12px;
   font-weight: 650;

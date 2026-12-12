@@ -43,6 +43,7 @@ import { useVaultStore } from "../../stores/vaultStore";
 import { AmbraBuiltinAvatar } from "./AmbraBuiltinAvatar";
 import { Live2DCanvas } from "./Live2DCanvas";
 import { SpritePet } from "./SpritePet";
+import { SpriteSheetPet } from "./SpriteSheetPet";
 import "./pet.css";
 
 export interface DesktopPetWidgetProps {
@@ -467,10 +468,18 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         </div>
       )}
 
-      {/* Character Stage: custom character pack, built-in mascot, or open-source l2d Live2D */}
+      {/* Character Stage: custom character pack (sprite / spritesheet / Live2D) or built-in mascot */}
       <div className="ambra-pet-character-wrap" data-character={activeCharacter?.manifest.id ?? "builtin"}>
         {activeCharacter?.manifest.renderer === "sprite" ? (
           <SpritePet
+            character={activeCharacter}
+            emotion={emotion}
+            motion={motion}
+            onPatHead={() => patHead(activeNoteTitle)}
+            onPokeCheek={() => pokeCheek()}
+          />
+        ) : activeCharacter?.manifest.renderer === "spritesheet" ? (
+          <SpriteSheetPet
             character={activeCharacter}
             emotion={emotion}
             motion={motion}
@@ -511,7 +520,12 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
             <div className="ambra-pet-model-box" data-testid="pet-custom-character-info">
               <span className="ambra-pet-character-note">
                 当前角色：{activeCharacter.manifest.name}（
-                {activeCharacter.manifest.renderer === "live2d" ? "Live2D" : "图片角色"}）
+                {activeCharacter.manifest.renderer === "live2d"
+                  ? "Live2D"
+                  : activeCharacter.manifest.renderer === "spritesheet"
+                    ? "精灵图动画"
+                    : "图片角色"}
+                ）
               </span>
               <button
                 type="button"

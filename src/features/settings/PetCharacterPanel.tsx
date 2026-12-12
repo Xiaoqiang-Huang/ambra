@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, FolderPlus, ImagePlus, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import kunIdleThumb from "../../assets/pet/kun-idle.webp";
 import { Button, GlassCard, toast } from "../../components";
 import { toAssetUrl } from "../../lib/assets";
 import type { PetPackDto } from "../../lib/types";
@@ -23,8 +24,19 @@ function fileName(path: string): string {
 }
 
 function characterThumb(pack: PetPackDto): string | null {
+  if (pack.manifest.renderer === "spritesheet" && pack.spritesheetPath) {
+    return toAssetUrl(pack.spritesheetPath);
+  }
   const idle = pack.statePaths.idle;
   return idle ? toAssetUrl(idle) : null;
+}
+
+function rendererLabel(pack: PetPackDto): string {
+  if (pack.manifest.renderer === "live2d") return "Live2D 模型";
+  if (pack.manifest.renderer === "spritesheet") {
+    return pack.soundPath ? "精灵图动画 · 含音效" : "精灵图动画";
+  }
+  return "图片角色";
 }
 
 /** Settings → 桌宠角色: character gallery, pack management and the image-based character maker. */
@@ -67,7 +79,11 @@ export const PetCharacterPanel: React.FC = () => {
   };
 
   const handleImport = async () => {
-    const selected = await openDialog({ directory: true, multiple: false, title: "选择角色文件夹（包含 pet.json）" });
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title: "选择角色文件夹（Ambra 角色包 / Codex 8×9 桌宠 / DSH 精灵图仓库）",
+    });
     if (typeof selected !== "string") return;
     const pack = await installCharacterFromDir(selected);
     if (pack) toast.success(`已导入角色「${pack.manifest.name}」`);
@@ -130,7 +146,7 @@ export const PetCharacterPanel: React.FC = () => {
         <div>
           <h1 className="ambra-paper-title">桌宠角色</h1>
           <p className="ambra-muted-copy">
-            使用内置原创角色「{BUILTIN_PET_NAME}」，或用你自己有权使用的图片 / Live2D 模型制作专属桌宠。
+            默认内置写实全态原创角色「{BUILTIN_PET_NAME}」，同时支持单图角色、Live2D 模型，以及一键导入 GitHub 社区 Codex / DSH 8×9 精灵图二创桌宠包。
           </p>
         </div>
       </div>
@@ -143,11 +159,11 @@ export const PetCharacterPanel: React.FC = () => {
             className={`ambra-theme-card${characterId === null ? " is-active" : ""}`}
             data-testid="pet-card-builtin"
           >
-            <div className="ambra-pet-card-thumb is-builtin" aria-hidden="true">
-              🏀
+            <div className="ambra-pet-card-thumb is-builtin">
+              <img src={kunIdleThumb} alt={BUILTIN_PET_NAME} />
             </div>
             <strong>{BUILTIN_PET_NAME}</strong>
-            <span className="ambra-muted-copy">内置原创 · 篮球小伙伴</span>
+            <span className="ambra-muted-copy">内置原创 · 写实 7 态立绘</span>
             <Button
               size="sm"
               variant={characterId === null ? "primary" : "ghost"}
@@ -167,11 +183,27 @@ export const PetCharacterPanel: React.FC = () => {
                 data-testid={`pet-card-${pack.manifest.id}`}
               >
                 <div className="ambra-pet-card-thumb">
-                  {thumb ? <img src={thumb} alt={pack.manifest.name} /> : <span>Live2D</span>}
+                  {pack.manifest.renderer === "spritesheet" && thumb ? (
+                    <div
+                      className="ambra-pet-sheet-thumb"
+                      role="img"
+                      aria-label={pack.manifest.name}
+                      style={{
+                        aspectRatio: `${pack.manifest.spritesheet?.frameWidth ?? 192} / ${pack.manifest.spritesheet?.frameHeight ?? 208}`,
+                        backgroundImage: `url("${thumb}")`,
+                        backgroundSize: `${(pack.manifest.spritesheet?.cols ?? 8) * 100}% ${(pack.manifest.spritesheet?.rows ?? 9) * 100}%`,
+                        backgroundPosition: "0% 0%",
+                      }}
+                    />
+                  ) : thumb ? (
+                    <img src={thumb} alt={pack.manifest.name} />
+                  ) : (
+                    <span>Live2D</span>
+                  )}
                 </div>
                 <strong>{pack.manifest.name}</strong>
                 <span className="ambra-muted-copy">
-                  {pack.manifest.renderer === "live2d" ? "Live2D 模型" : "图片角色"}
+                  {rendererLabel(pack)}
                   {pack.manifest.effects?.hologram ? " · 全息" : ""}
                 </span>
                 <div className="ambra-theme-card-actions">
