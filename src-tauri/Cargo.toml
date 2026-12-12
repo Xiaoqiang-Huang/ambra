@@ -1,0 +1,84 @@
+[workspace]
+members = [
+    "crates/ambra-core",
+    "crates/ambra-db",
+    "crates/ambra-vault",
+    "crates/ambra-ai",
+    "crates/ambra-memory",
+    "crates/ambra-vision",
+    "crates/ambra-companion",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Ambra Contributors"]
+
+[workspace.dependencies]
+ambra-core = { path = "crates/ambra-core" }
+ambra-db = { path = "crates/ambra-db" }
+ambra-vault = { path = "crates/ambra-vault" }
+ambra-ai = { path = "crates/ambra-ai" }
+ambra-memory = { path = "crates/ambra-memory" }
+ambra-vision = { path = "crates/ambra-vision" }
+ambra-companion = { path = "crates/ambra-companion" }
+
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+hex = "0.4"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.32", features = ["bundled", "chrono", "serde_json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlite-vec = "0.1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-build = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-single-instance = "2"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+ulid = "1"
+
+[package]
+name = "ambra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "ambra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+ambra-core = { workspace = true }
+ambra-db = { workspace = true }
+ambra-vault = { workspace = true }
+ambra-ai = { workspace = true }
+ambra-memory = { workspace = true }
+ambra-vision = { workspace = true }
+ambra-companion = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { workspace = true }
+tauri-plugin-dialog = { workspace = true }
+tauri-plugin-global-shortcut = { workspace = true }
+tauri-plugin-notification = { workspace = true }
+tauri-plugin-shell = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
