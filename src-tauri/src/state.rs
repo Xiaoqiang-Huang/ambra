@@ -570,6 +570,8 @@ impl AppState {
             }
             let task = crate::scheduler::spawn_screen_sense_loop(
                 engine.clone(),
+                db.clone(),
+                self.ai_client.clone(),
                 self.config.clone(),
                 self.active_doc_ai_excluded.clone(),
                 self.secret_store.clone(),
@@ -931,7 +933,7 @@ fn emit_embedding_rebuild(app_handle: Option<&AppHandle>, new_dim: usize, model:
     }
 }
 
-fn spawn_background_embedding_task(
+pub(crate) fn spawn_background_embedding_task(
     config_lock: Arc<RwLock<AppConfig>>,
     ai_client: Arc<dyn AiClient>,
     secret_store: Arc<dyn SecretStore>,
@@ -1049,6 +1051,67 @@ fn spawn_background_embedding_task(
                         }
                     }
                 }
+            }
+        }
+
+        for _ in 0..MAX_EMBEDDING_BATCHES_PER_RUN {
+            let Ok(pending_blocks) = db.screen().fetch_pending_blocks(EMBEDDING_BATCH_SIZE).await
+            else {
+                break;
+            };
+            if pending_blocks.is_empty() {
+                break;
+            }
+
+            let today = Local::now().format("%Y-%m-%d").to_string();
+            if db
+                .budget()
+                .try_consume(
+                    today,
+                    BudgetBucket::Embedding,
+                    config.budgets.daily_embedding_limit,
+                    0,
+                    0,
+                )
+                .await
+                .is_err()
+            {
+                break;
+            }
+
+            let inputs: Vec<String> = pending_blocks
+                .iter()
+                .map(|b| format!("{}\n{}", b.topic, b.summary))
+                .collect();
+
+            let Ok(vectors) = ai_client.embed(slot, api_key.as_deref(), inputs).await else {
+                break;
+            };
+            if vectors.len() != pending_blocks.len() {
+                break;
+            }
+            let Some(dim) = vectors.first().map(Vec::len) else {
+                break;
+            };
+            if dim == 0 {
+                break;
+            }
+
+            let Ok(rebuilt) = db.ensure_vector_tables(dim, &slot.model).await else {
+                break;
+            };
+            if rebuilt {
+                emit_embedding_rebuild(app_handle.as_ref(), dim, &slot.model);
+            }
+
+            let items: Vec<(i64, Vec<f32>)> = pending_blocks
+                .into_iter()
+                .zip(vectors)
+                .map(|(block, vec)| (block.rowid_key, vec))
+                .collect();
+
+            if db.screen().mark_blocks_embedded(items).await.is_err() {
+                break;
             }
         }
     });

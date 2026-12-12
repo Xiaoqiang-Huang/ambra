@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ambra_core::dto::{ScreenActivityBlockDto, ScreenAnalysisMode};
 use ambra_core::{new_prefixed_id, AmbraError};
@@ -7,7 +7,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::fts::{build_fts5_match_query, build_fts5_or_query};
 use crate::repos::{parse_json_vec, screen_analysis_mode_to_str, str_to_screen_analysis_mode};
-use crate::vec::{upsert_vec_screen_activity, vector_table_exists, VEC_SCREEN_ACTIVITIES};
+use crate::vec::{
+    query_vec_screen_activities, upsert_vec_screen_activity, vector_table_exists,
+    VEC_SCREEN_ACTIVITIES,
+};
 use crate::DbHandle;
 
 #[derive(Debug, Clone)]
@@ -109,6 +112,17 @@ impl ScreenRepo {
     ) -> Result<Vec<ScreenActivityBlockDto>, AmbraError> {
         self.db
             .read(move |conn| search_blocks_fts_read(conn, &query, limit))
+            .await
+    }
+
+    pub async fn search_blocks_hybrid(
+        &self,
+        query: String,
+        query_vec: Option<Vec<f32>>,
+        limit: usize,
+    ) -> Result<Vec<ScreenActivityBlockDto>, AmbraError> {
+        self.db
+            .read(move |conn| search_blocks_hybrid_read(conn, &query, query_vec.as_deref(), limit))
             .await
     }
 
@@ -650,4 +664,173 @@ pub fn mark_blocks_embedded_tx(
         .map_err(|e| AmbraError::Database(format!("Failed to mark screen block embedded: {e}")))?;
     }
     Ok(())
+}
+
+pub fn search_blocks_hybrid_read(
+    conn: &Connection,
+    raw_query: &str,
+    query_vec: Option<&[f32]>,
+    limit: usize,
+) -> Result<Vec<ScreenActivityBlockDto>, AmbraError> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let fetch_k = limit.saturating_mul(3).max(10);
+    let fts_hits = search_blocks_fts_read(conn, raw_query, fetch_k)?;
+
+    let vec_rows = match query_vec {
+        Some(vec) if !vec.is_empty() && vector_table_exists(conn, VEC_SCREEN_ACTIVITIES)? => {
+            query_vec_screen_activities(conn, vec, fetch_k).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+
+    if vec_rows.is_empty() {
+        return Ok(fts_hits.into_iter().take(limit).collect());
+    }
+
+    const RRF_K: f64 = 60.0;
+    let mut scores: HashMap<String, f64> = HashMap::new();
+    let mut blocks: HashMap<String, ScreenActivityBlockDto> = HashMap::new();
+
+    for (rank, block) in fts_hits.into_iter().enumerate() {
+        let add = 1.0 / (RRF_K + (rank as f64) + 1.0);
+        *scores.entry(block.id.clone()).or_insert(0.0) += add;
+        blocks.entry(block.id.clone()).or_insert(block);
+    }
+
+    for (rank, (rowid_key, _distance)) in vec_rows.into_iter().enumerate() {
+        if let Some(block) = get_block_by_rowid_read(conn, rowid_key)? {
+            let add = 1.0 / (RRF_K + (rank as f64) + 1.0);
+            *scores.entry(block.id.clone()).or_insert(0.0) += add;
+            blocks.entry(block.id.clone()).or_insert(block);
+        }
+    }
+
+    let mut ranked: Vec<(String, f64)> = scores.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    let mut out = Vec::with_capacity(limit.min(ranked.len()));
+    for (id, _) in ranked.into_iter().take(limit) {
+        if let Some(block) = blocks.remove(&id) {
+            out.push(block);
+        }
+    }
+    Ok(out)
+}
+
+fn get_block_by_rowid_read(
+    conn: &Connection,
+    rowid_key: i64,
+) -> Result<Option<ScreenActivityBlockDto>, AmbraError> {
+    conn.query_row(
+        "SELECT id, date, start_at, end_at, duration_sec, category, topic, summary,
+                matched_doc_path, focus_score, stuck_signal, stuck_hint,
+                apps_json, keywords_json, analysis_mode, merged_batches
+         FROM screen_activity_blocks WHERE rowid_key = ?1",
+        params![rowid_key],
+        |r| map_block_row_offset(r, 0),
+    )
+    .optional()
+    .map_err(|e| {
+        AmbraError::Database(format!(
+            "Failed to query screen block rowid {rowid_key}: {e}"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn search_blocks_hybrid_fuses_vec_and_fts_and_falls_back_cleanly() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let b1 = db
+            .screen()
+            .insert_block(NewScreenActivityBlock {
+                id: None,
+                date: "2026-12-10".to_string(),
+                start_at: "2026-12-10T09:00:00Z".to_string(),
+                end_at: "2026-12-10T09:30:00Z".to_string(),
+                duration_sec: 1800,
+                category: "research".to_string(),
+                topic: "Vector Database Evaluation".to_string(),
+                summary: "Compared sqlite-vec and LanceDB for embedded desktop recall".to_string(),
+                matched_doc_path: None,
+                focus_score: 88,
+                stuck_signal: false,
+                stuck_hint: None,
+                apps: vec!["msedge.exe".to_string()],
+                keywords: vec!["sqlite-vec".to_string(), "lancedb".to_string()],
+                analysis_mode: ScreenAnalysisMode::VlmGrid,
+            })
+            .await
+            .unwrap();
+        let b2 = db
+            .screen()
+            .insert_block(NewScreenActivityBlock {
+                id: None,
+                date: "2026-12-11".to_string(),
+                start_at: "2026-12-11T14:00:00Z".to_string(),
+                end_at: "2026-12-11T14:20:00Z".to_string(),
+                duration_sec: 1200,
+                category: "coding".to_string(),
+                topic: "UI Glass Theme".to_string(),
+                summary: "Refined CSS blur tokens".to_string(),
+                matched_doc_path: None,
+                focus_score: 79,
+                stuck_signal: false,
+                stuck_hint: None,
+                apps: vec!["Code.exe".to_string()],
+                keywords: vec!["css".to_string()],
+                analysis_mode: ScreenAnalysisMode::L0TextFallback,
+            })
+            .await
+            .unwrap();
+
+        // FTS fallback when no vector provided
+        let fts_only = db
+            .screen()
+            .search_blocks_hybrid("sqlite-vec".to_string(), None, 3)
+            .await
+            .unwrap();
+        assert_eq!(fts_only.len(), 1);
+        assert_eq!(fts_only[0].id, b1.id);
+
+        // Populate vec_screen_activities and verify semantic vector recall without keyword overlap
+        db.ensure_vector_tables(4, "test-emb").await.unwrap();
+        let pending = db.screen().fetch_pending_blocks(10).await.unwrap();
+        assert_eq!(pending.len(), 2);
+        let items: Vec<(i64, Vec<f32>)> = pending
+            .into_iter()
+            .map(|p| {
+                let vec = if p.id == b1.id {
+                    vec![1.0, 0.0, 0.0, 0.0]
+                } else {
+                    vec![0.0, 1.0, 0.0, 0.0]
+                };
+                (p.rowid_key, vec)
+            })
+            .collect();
+        db.screen().mark_blocks_embedded(items).await.unwrap();
+        assert!(db
+            .screen()
+            .fetch_pending_blocks(10)
+            .await
+            .unwrap()
+            .is_empty());
+
+        let vec_hits = db
+            .screen()
+            .search_blocks_hybrid(
+                "unrelated phrasing".to_string(),
+                Some(vec![0.99, 0.01, 0.0, 0.0]),
+                2,
+            )
+            .await
+            .unwrap();
+        assert_eq!(vec_hits[0].id, b1.id);
+        assert_eq!(vec_hits[1].id, b2.id);
+    }
 }

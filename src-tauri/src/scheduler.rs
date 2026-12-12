@@ -187,6 +187,8 @@ pub struct ScreenSenseStepReport {
 
 pub fn spawn_screen_sense_loop(
     engine: Arc<ScreenSenseEngine<OsWindowSource, OsScreenSource, SharedAiClient>>,
+    db: DbHandle,
+    ai_client: Arc<dyn AiClient>,
     config_lock: Arc<RwLock<AppConfig>>,
     active_doc_ai_excluded: Arc<AtomicBool>,
     secret_store: Arc<dyn SecretStore>,
@@ -201,7 +203,7 @@ pub fn spawn_screen_sense_loop(
             }
 
             let excluded = active_doc_ai_excluded.load(Ordering::Relaxed);
-            if let Err(err) = run_screen_sense_step(
+            match run_screen_sense_step(
                 engine.as_ref(),
                 &cfg,
                 excluded,
@@ -211,7 +213,20 @@ pub fn spawn_screen_sense_loop(
             )
             .await
             {
-                eprintln!("[Ambra] Screen sense loop error: {err}");
+                Ok(report) => {
+                    if report.block_recorded.is_some() {
+                        crate::state::spawn_background_embedding_task(
+                            config_lock.clone(),
+                            ai_client.clone(),
+                            secret_store.clone(),
+                            db.clone(),
+                            app_handle.clone(),
+                        );
+                    }
+                }
+                Err(err) => {
+                    eprintln!("[Ambra] Screen sense loop error: {err}");
+                }
             }
 
             let sleep_secs = u64::from(cfg.screen_sense.poll_interval_sec.max(3));
