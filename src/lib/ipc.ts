@@ -260,6 +260,14 @@ export function chatInterjectRoundtable(
   return invoke<void>("chat_interject_roundtable", { turnId, text });
 }
 
+export function chatSteerTurn(turnId: string, text: string): Promise<void> {
+  return invoke<void>("chat_steer_turn", { turnId, text });
+}
+
+export function chatFollowupTurn(turnId: string, text: string): Promise<void> {
+  return invoke<void>("chat_followup_turn", { turnId, text });
+}
+
 export function chatCancelTurn(turnId: string): Promise<void> {
   return invoke<void>("chat_cancel_turn", { turnId });
 }
@@ -431,6 +439,8 @@ export const ipc = {
     getMessages: chatGetMessages,
     sendMessage: chatSendMessage,
     interjectRoundtable: chatInterjectRoundtable,
+    steerTurn: chatSteerTurn,
+    followupTurn: chatFollowupTurn,
     cancelTurn: chatCancelTurn,
     getState: companionGetState,
     setMode: companionSetMode,

@@ -243,7 +243,7 @@ describe("useCompanionStore & BubbleDispatcher", () => {
     expect(useCompanionStore.getState().messagesBySession.sess_1).toHaveLength(2);
 
     unlisten();
-    expect(unlistenSpy).toHaveBeenCalledTimes(6);
+    expect(unlistenSpy).toHaveBeenCalledTimes(7);
   });
 
   it("completes full sequential bubble delivery when not interrupted", async () => {
@@ -914,5 +914,77 @@ describe("Companion M3 UI components", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Notes\/Spec\.md/ }));
     expect(onNavigateToEditor).toHaveBeenCalledWith("Notes/Spec.md");
+  });
+
+  it("streams Pi Agent live tool trace pills and sends mid-turn steering via chat_steer_turn", async () => {
+    const piListeners: Array<(ev: { payload: unknown }) => void> = [];
+    mockListen.mockImplementation(
+      async (eventName: string, cb: (ev: { payload: unknown }) => void) => {
+        if (eventName === "pi:agent-event") {
+          piListeners.push(cb);
+        }
+        return () => {};
+      },
+    );
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "chat_list_sessions") return [makeSession("s_pi")];
+      if (cmd === "companion_get_state") return makeState();
+      if (cmd === "companion_list_open_loops") return [];
+      if (cmd === "chat_get_messages") return [];
+      if (cmd === "chat_steer_turn") return undefined;
+      return undefined;
+    });
+
+    render(<ChatCabin />);
+    await waitFor(() => expect(piListeners.length).toBeGreaterThan(0));
+
+    act(() => {
+      useCompanionStore.setState({
+        activeTurnId: "turn_pi_live",
+        turnPhase: "thinking",
+      });
+      piListeners[0]({
+        payload: {
+          type: "tool_execution_start",
+          turnId: "turn_pi_live",
+          toolCallId: "tc_1",
+          toolName: "vault_search",
+          toolLabel: "检索本地笔记",
+          args: { query: "Ambra" },
+        },
+      });
+    });
+
+    expect(screen.getByTestId("active-pi-tool-traces")).toHaveTextContent(
+      "Pi · 检索本地笔记",
+    );
+
+    act(() => {
+      piListeners[0]({
+        payload: {
+          type: "tool_execution_end",
+          turnId: "turn_pi_live",
+          toolCallId: "tc_1",
+          toolName: "vault_search",
+          toolLabel: "检索本地笔记",
+          preview: "Found Welcome.md",
+          details: {},
+          isError: false,
+        },
+      });
+    });
+
+    const textarea = screen.getByLabelText("向 Ambra 发送消息");
+    fireEvent.change(textarea, {
+      target: { value: "只看最近一周的日记即可" },
+    });
+    fireEvent.click(screen.getByLabelText("Pi 实时纠偏插话"));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("chat_steer_turn", {
+        turnId: "turn_pi_live",
+        text: "只看最近一周的日记即可",
+      });
+    });
   });
 });

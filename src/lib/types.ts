@@ -512,6 +512,46 @@ export interface MemoryEmbeddingRebuildEvent {
 
 export type QuickCaptureOpenEvent = Record<string, never>;
 
+export type PiAgentEvent =
+  | { type: "agent_start"; turnId: string }
+  | { type: "turn_start"; turnId: string; turnIndex: number }
+  | { type: "message_delta"; turnId: string; delta: string }
+  | {
+      type: "tool_execution_start";
+      turnId: string;
+      toolCallId: string;
+      toolName: string;
+      toolLabel: string;
+      args: Record<string, unknown>;
+    }
+  | {
+      type: "tool_execution_update";
+      turnId: string;
+      toolCallId: string;
+      toolName: string;
+      partialResult: string;
+    }
+  | {
+      type: "tool_execution_end";
+      turnId: string;
+      toolCallId: string;
+      toolName: string;
+      toolLabel: string;
+      preview: string;
+      details: Record<string, unknown>;
+      isError: boolean;
+    }
+  | { type: "steering_applied"; turnId: string; text: string }
+  | { type: "turn_end"; turnId: string; turnIndex: number; toolCount: number }
+  | { type: "agent_end"; turnId: string; totalTurns: number };
+
+export interface PetExpressEvent {
+  turnId: string;
+  emotion: string;
+  bubble: string;
+  action: string;
+}
+
 export interface AmbraEventMap {
   "vault:index-updated": VaultIndexUpdatedEvent;
   "chat:turn-delta": ChatTurnDeltaEvent;
@@ -525,4 +565,6 @@ export interface AmbraEventMap {
   "memory:candidates-updated": MemoryCandidatesUpdatedEvent;
   "memory:embedding-rebuild": MemoryEmbeddingRebuildEvent;
   "quick-capture:open": QuickCaptureOpenEvent;
+  "pi:agent-event": PiAgentEvent;
+  "pet:express": PetExpressEvent;
 }
