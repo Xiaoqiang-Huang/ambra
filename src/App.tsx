@@ -10,7 +10,6 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Search,
-  Send,
   Settings,
   Sparkles,
   Sun,
@@ -19,6 +18,7 @@ import { ToastContainer } from "./components";
 import { ChatCabin } from "./features/companion";
 import { MemoryWorkbench } from "./features/memory";
 import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
+import { QuickCaptureCapsule } from "./features/quick-capture";
 import { ModelSlotsPanel } from "./features/settings/ModelSlotsPanel";
 import {
   FileTree,
@@ -27,7 +27,6 @@ import {
   QuickSwitcher,
   VaultWorkbench,
 } from "./features/vault";
-import { formatAmbraError, quickCaptureSave } from "./lib/ipc";
 import type { ScreenSenseStatusDto } from "./lib/types";
 import { useMemoryStore } from "./stores/memoryStore";
 import { useSettingsStore } from "./stores/settingsStore";
@@ -136,69 +135,6 @@ export function detectAppRoute(
   return "main";
 }
 
-function DefaultQuickCaptureCapsule({ theme }: { theme: AmbraTheme }) {
-  const [text, setText] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const handleSave = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || saving) return;
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const receipt = await quickCaptureSave(trimmed);
-      setText("");
-      setFeedback(`已存入 ${receipt.path}`);
-    } catch (err) {
-      setFeedback(formatAmbraError(err).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div
-      className="ambra-quick-capture-shell"
-      data-theme={theme}
-      data-testid="quick-capture-view"
-    >
-      <div className="ambra-quick-capture-card">
-        <div className="ambra-quick-capture-head">
-          <span>Ambra 闪念胶囊</span>
-          <span>Ctrl+Enter 保存</span>
-        </div>
-        <textarea
-          className="ambra-quick-capture-input"
-          placeholder="记录此刻想法，直写本地 Vault 收件箱..."
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              void handleSave();
-            }
-          }}
-        />
-        <div className="ambra-quick-capture-actions">
-          <span className="ambra-muted-copy" data-testid="quick-capture-feedback">
-            {feedback ?? "本地优先 · 零上传"}
-          </span>
-          <button
-            type="button"
-            className="ambra-primary-btn"
-            disabled={saving || text.trim().length === 0}
-            onClick={() => void handleSave()}
-          >
-            <Send size={14} />
-            <span>{saving ? "保存中..." : "保存闪念"}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function App({
   initialTheme = "light",
   initialTab = "editor",
@@ -295,9 +231,7 @@ export function App({
 
   if (route === "quick-capture") {
     const customQuickCapture = resolveSlot(QuickCaptureRoute, { theme });
-    return (
-      customQuickCapture ?? <DefaultQuickCaptureCapsule theme={theme} />
-    );
+    return customQuickCapture ?? <QuickCaptureCapsule theme={theme} />;
   }
 
   if (!onboardingDone) {
