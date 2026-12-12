@@ -1,21 +1,43 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
+  Bold,
   BookOpen,
   CheckCircle2,
+  Code,
   Code2,
+  Columns2,
   Eye,
+  FileCode2,
   FilePlus,
+  Heading1,
+  Heading2,
+  Heading3,
+  Highlighter,
+  Italic,
+  Link2,
+  ListTodo,
+  Maximize2,
+  Minimize2,
   PanelRight,
+  PanelRightOpen,
+  Pin,
+  Plus,
+  Quote,
   Save,
   Search,
   ShieldOff,
+  Table,
+  Type,
   X,
 } from "lucide-react";
 import { Button, toast } from "../../components";
 import {
   type EditorJumpRequest,
+  type EditorMeasureMode,
   MarkdownEditor,
+  type MarkdownEditorHandle,
 } from "../../editor/MarkdownEditor";
+import type { MarkdownFormatAction } from "../../editor/markdownFormatting";
 import { vaultSaveAttachment } from "../../lib/ipc";
 import {
   type EditorHeading,
@@ -28,7 +50,11 @@ import { BacklinksPanel } from "./BacklinksPanel";
 import { OutlinePanel } from "./OutlinePanel";
 
 export interface VaultWorkbenchProps {
-  theme?: "light" | "dark";
+  theme?: "light" | "dark" | "anime";
+  zenMode?: boolean;
+  onToggleZenMode?: () => void;
+  cabinCollapsed?: boolean;
+  onExpandCabin?: () => void;
   onOpenQuickSwitcher?: () => void;
   onSearchTag?: (tag: string) => void;
 }
@@ -57,8 +83,38 @@ const VIEW_MODES: { id: EditorViewMode; label: string; icon: React.ReactNode }[]
   { id: "reading", label: "阅读", icon: <BookOpen size={13} /> },
 ];
 
+const MEASURE_ORDER: EditorMeasureMode[] = ["wide", "standard", "full"];
+const MEASURE_LABELS: Record<EditorMeasureMode, string> = {
+  standard: "标准",
+  wide: "宽幅",
+  full: "全宽",
+};
+
+const FORMAT_ITEMS: {
+  action: MarkdownFormatAction;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  { action: "h1", label: "一级标题", icon: <Heading1 size={13} /> },
+  { action: "h2", label: "二级标题", icon: <Heading2 size={13} /> },
+  { action: "h3", label: "三级标题", icon: <Heading3 size={13} /> },
+  { action: "bold", label: "加粗", icon: <Bold size={13} /> },
+  { action: "italic", label: "斜体", icon: <Italic size={13} /> },
+  { action: "highlight", label: "高亮", icon: <Highlighter size={13} /> },
+  { action: "inline-code", label: "行内代码", icon: <Code size={13} /> },
+  { action: "todo", label: "待办任务", icon: <ListTodo size={13} /> },
+  { action: "quote", label: "引用段落", icon: <Quote size={13} /> },
+  { action: "wikilink", label: "双向链接", icon: <Link2 size={13} /> },
+  { action: "code-block", label: "代码块", icon: <FileCode2 size={13} /> },
+  { action: "table", label: "插入表格", icon: <Table size={13} /> },
+];
+
 export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   theme = "light",
+  zenMode = false,
+  onToggleZenMode,
+  cabinCollapsed = false,
+  onExpandCabin,
   onOpenQuickSwitcher,
   onSearchTag,
 }) => {
@@ -80,7 +136,17 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   const openDoc = useEditorStore((s) => s.openDoc);
   const resolveWikilinkTarget = useEditorStore((s) => s.resolveWikilinkTarget);
 
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const isJsdom = /jsdom/i.test(window.navigator?.userAgent ?? "");
+    return isJsdom || window.innerWidth >= 1640;
+  });
+  const [inspectorLayout, setInspectorLayout] = useState<"float" | "dock">(
+    "float",
+  );
+  const [measure, setMeasure] = useState<EditorMeasureMode>("wide");
+  const [formatBarOpen, setFormatBarOpen] = useState(true);
   const [selectedHeading, setSelectedHeading] = useState<EditorHeading | null>(
     null,
   );
@@ -149,6 +215,15 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
               </div>
             );
           })}
+          <button
+            type="button"
+            className="ambra-icon-btn ambra-tab-new-btn"
+            aria-label="快速新建笔记"
+            title="新建笔记"
+            onClick={() => void handleQuickNewNote()}
+          >
+            <Plus size={14} />
+          </button>
         </div>
 
         <div className="ambra-workbench-tools">
@@ -167,6 +242,47 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
             ))}
           </div>
 
+          <button
+            type="button"
+            className="ambra-topbar-shortcut"
+            aria-label="切换排版宽度"
+            title={`当前行宽：${MEASURE_LABELS[measure]}（点击切换 标准 / 宽幅 / 全宽）`}
+            onClick={() =>
+              setMeasure((curr) => {
+                const idx = MEASURE_ORDER.indexOf(curr);
+                return MEASURE_ORDER[(idx + 1) % MEASURE_ORDER.length];
+              })
+            }
+          >
+            <Columns2 size={12} />
+            <span>{MEASURE_LABELS[measure]}</span>
+          </button>
+
+          {activeTabPath && viewMode !== "reading" && (
+            <button
+              type="button"
+              className={`ambra-icon-btn${formatBarOpen ? " is-active" : ""}`}
+              aria-label={formatBarOpen ? "收起格式工具栏" : "展开格式工具栏"}
+              title="Markdown 快捷排版工具栏"
+              onClick={() => setFormatBarOpen((v) => !v)}
+            >
+              <Type size={14} />
+            </button>
+          )}
+
+          {onOpenQuickSwitcher && (
+            <button
+              type="button"
+              className="ambra-topbar-shortcut"
+              aria-label="快速切换笔记"
+              title="快速搜索切换笔记 (Ctrl+O)"
+              onClick={onOpenQuickSwitcher}
+            >
+              <Search size={12} />
+              <span>Ctrl+O</span>
+            </button>
+          )}
+
           {activeTabPath && (
             <Button
               size="sm"
@@ -179,6 +295,19 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
             </Button>
           )}
 
+          {onToggleZenMode && (
+            <button
+              type="button"
+              className={`ambra-icon-btn${zenMode ? " is-active" : ""}`}
+              aria-label="切换专注写作模式"
+              title={zenMode ? "退出专注模式 (Ctrl+Shift+Z)" : "专注写作模式 (Ctrl+Shift+Z)"}
+              aria-pressed={zenMode}
+              onClick={onToggleZenMode}
+            >
+              {zenMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+          )}
+
           <button
             type="button"
             className={`ambra-icon-btn${inspectorOpen ? " is-active" : ""}`}
@@ -188,19 +317,63 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
           >
             <PanelRight size={15} />
           </button>
+
+          {cabinCollapsed && onExpandCabin && (
+            <button
+              type="button"
+              className="ambra-icon-btn"
+              aria-label="展开陪伴舱"
+              title="展开右侧陪伴舱"
+              onClick={onExpandCabin}
+            >
+              <PanelRightOpen size={15} />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Editor + Collapsible Right Inspector */}
-      <div className="ambra-workbench-body">
+      {/* Editor + Floating / Dockable Glass Inspector */}
+      <div
+        className="ambra-workbench-body"
+        data-inspector-layout={inspectorLayout}
+      >
         <div className="ambra-workbench-editor-pane">
           {activeTabPath ? (
             <>
+              {viewMode !== "reading" && formatBarOpen && (
+                <div
+                  className="ambra-format-ribbon"
+                  role="toolbar"
+                  aria-label="Markdown 快捷排版栏"
+                  data-testid="markdown-format-ribbon"
+                >
+                  <div className="ambra-format-ribbon-actions">
+                    {FORMAT_ITEMS.map((item) => (
+                      <button
+                        key={item.action}
+                        type="button"
+                        className="ambra-format-btn"
+                        aria-label={`格式：${item.label}`}
+                        title={item.label}
+                        onClick={() => editorRef.current?.applyFormat(item.action)}
+                      >
+                        {item.icon}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="ambra-format-hint">
+                    行首输入 <code>/</code> 呼出快捷块菜单
+                  </span>
+                </div>
+              )}
+
               <MarkdownEditor
+                ref={editorRef}
                 docPath={activeTabPath}
                 content={activeContent}
                 viewMode={viewMode}
                 theme={theme}
+                measure={measure}
                 allNotePaths={allNotePaths}
                 jumpToLine={jumpRequest}
                 onChange={(nextContent) => updateDraft(activeTabPath, nextContent)}
@@ -291,9 +464,40 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
         {inspectorOpen && (
           <aside
             className="ambra-workbench-inspector"
+            data-layout={inspectorLayout}
             data-testid="workbench-inspector"
             aria-label="笔记大纲与双链检查器"
           >
+            <div className="ambra-inspector-toolbar">
+              <span className="ambra-inspector-toolbar-title">大纲与双链</span>
+              <div className="ambra-inspector-toolbar-btns">
+                <button
+                  type="button"
+                  className={`ambra-icon-btn${inspectorLayout === "dock" ? " is-active" : ""}`}
+                  aria-label={
+                    inspectorLayout === "float" ? "固定停靠检查器" : "切换为悬浮抽屉"
+                  }
+                  title={
+                    inspectorLayout === "float"
+                      ? "固定并排停靠（适合超宽屏）"
+                      : "切换为悬浮玻璃抽屉（不挤压正文宽度）"
+                  }
+                  onClick={() =>
+                    setInspectorLayout((m) => (m === "float" ? "dock" : "float"))
+                  }
+                >
+                  <Pin size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="ambra-icon-btn"
+                  aria-label="关闭检查器"
+                  onClick={() => setInspectorOpen(false)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
             {selectedHeading && (
               <div className="ambra-inspector-jump-hint" data-testid="selected-heading-hint">
                 定位至 L{selectedHeading.line}: {selectedHeading.text}

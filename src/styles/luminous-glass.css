@@ -207,12 +207,14 @@ body,
 }
 
 /* ==========================================================================
-   3-Pane Floating Island Double-Bezel Workspace Grid
+   3-Pane Floating Island Double-Bezel Workspace Grid (Drag-Resizable)
    ========================================================================== */
 .ambra-workbench {
+  --lg-left-width: 216px;
+  --lg-right-width: 328px;
   position: relative;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr) 332px;
+  grid-template-columns: var(--lg-left-width) minmax(0, 1fr) var(--lg-right-width);
   grid-template-rows: minmax(0, 1fr);
   gap: 8px;
   padding: 8px;
@@ -224,17 +226,41 @@ body,
 }
 
 .ambra-workbench[data-left-collapsed="true"] {
-  grid-template-columns: 60px minmax(0, 1fr) 332px;
+  grid-template-columns: 58px minmax(0, 1fr) var(--lg-right-width);
 }
 
 .ambra-workbench[data-cabin-mode="collapsed"],
 .ambra-workbench[data-cabin-mode="ribbon"] {
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: var(--lg-left-width) minmax(0, 1fr);
 }
 
 .ambra-workbench[data-left-collapsed="true"][data-cabin-mode="collapsed"],
 .ambra-workbench[data-left-collapsed="true"][data-cabin-mode="ribbon"] {
-  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-columns: 58px minmax(0, 1fr);
+}
+
+.ambra-pane-resizer {
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  width: 6px;
+  z-index: 15;
+  cursor: col-resize;
+  border-radius: 9999px;
+  transition: background-color 150ms var(--lg-motion-curve);
+}
+
+.ambra-pane-resizer.is-left {
+  right: -3px;
+}
+
+.ambra-pane-resizer.is-right {
+  left: -3px;
+}
+
+.ambra-pane-resizer:hover,
+.ambra-pane-resizer:active {
+  background: var(--lg-accent-border);
 }
 
 /* ==========================================================================
@@ -591,6 +617,14 @@ body,
   color: var(--lg-ink);
 }
 
+.ambra-workbench[data-active-tab="editor"] .ambra-center-stage {
+  padding: 10px 12px 10px;
+}
+
+.ambra-workbench[data-active-tab="editor"] .ambra-center-scroll {
+  padding: 0;
+  overflow: hidden;
+}
 .ambra-center-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -1752,7 +1786,66 @@ body,
 .ambra-workbench-tools {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-tab-new-btn {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.ambra-format-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--lg-paper);
+  border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.ambra-format-ribbon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ambra-format-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--lg-muted);
+  transition:
+    background-color 140ms var(--lg-motion-curve),
+    color 140ms var(--lg-motion-curve);
+}
+
+.ambra-format-btn:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
+}
+
+.ambra-format-hint {
+  font-size: 11px;
+  color: var(--lg-subtle-ink);
+  white-space: nowrap;
+}
+
+.ambra-format-hint code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--lg-surface-subtle);
+  font-family: var(--lg-font-mono);
+  color: var(--lg-accent-ink);
 }
 
 .ambra-segmented {
@@ -1793,8 +1886,9 @@ body,
 }
 
 .ambra-workbench-body {
+  position: relative;
   display: flex;
-  gap: 12px;
+  gap: 10px;
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -1869,16 +1963,48 @@ body,
 }
 
 .ambra-workbench-inspector {
-  width: 248px;
+  width: 242px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+  gap: 12px;
+  padding: 12px 13px;
   border-radius: var(--lg-radius-outer);
-  background: var(--lg-wing-bg);
-  border: 1px solid var(--lg-hairline);
+  background: var(--lg-card-bg);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid var(--lg-hairline-strong);
+  box-shadow: var(--lg-shadow-capsule);
   overflow-y: auto;
+}
+
+.ambra-workbench-inspector[data-layout="float"] {
+  position: absolute;
+  top: 40px;
+  right: 12px;
+  bottom: 38px;
+  z-index: 14;
+}
+
+.ambra-inspector-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--lg-hairline);
+}
+
+.ambra-inspector-toolbar-title {
+  font-size: 12px;
+  font-weight: 660;
+  color: var(--lg-ink);
+}
+
+.ambra-inspector-toolbar-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .ambra-inspector-jump-hint {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Brain,
@@ -156,6 +156,27 @@ export function App({
   const [activeTab, setActiveTab] = useState<AmbraNavTab>(initialTab);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [cabinMode, setCabinMode] = useState<CabinMode>(initialCabinMode);
+  const [zenMode, setZenMode] = useState(false);
+  const zenPrevLayoutRef = useRef<{
+    leftCollapsed: boolean;
+    cabinMode: CabinMode;
+  }>({ leftCollapsed: false, cabinMode: initialCabinMode });
+  const [leftWidth, setLeftWidth] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem("ambra.leftWidth"));
+      return Number.isFinite(raw) && raw >= 184 && raw <= 340 ? raw : 216;
+    } catch {
+      return 216;
+    }
+  });
+  const [rightWidth, setRightWidth] = useState<number>(() => {
+    try {
+      const raw = Number(window.localStorage.getItem("ambra.rightWidth"));
+      return Number.isFinite(raw) && raw >= 280 && raw <= 480 ? raw : 328;
+    } catch {
+      return 328;
+    }
+  });
   const [onboardingDone, setOnboardingDone] = useState<boolean>(
     initialOnboardingCompleted ?? true,
   );
@@ -242,6 +263,53 @@ export function App({
     };
   }, [autoBootstrap, initialOnboardingCompleted, route]);
 
+  const toggleZenMode = useCallback(() => {
+    setZenMode((prev) => {
+      if (!prev) {
+        zenPrevLayoutRef.current = { leftCollapsed, cabinMode };
+        setLeftCollapsed(true);
+        setCabinMode("collapsed");
+        return true;
+      }
+      setLeftCollapsed(zenPrevLayoutRef.current.leftCollapsed);
+      setCabinMode(zenPrevLayoutRef.current.cabinMode);
+      return false;
+    });
+  }, [leftCollapsed, cabinMode]);
+
+  const startPaneResize = useCallback(
+    (side: "left" | "right", startClientX: number) => {
+      const initialWidth = side === "left" ? leftWidth : rightWidth;
+      const onMove = (ev: PointerEvent) => {
+        const delta = ev.clientX - startClientX;
+        if (side === "left") {
+          const next = Math.round(Math.min(340, Math.max(184, initialWidth + delta)));
+          setLeftWidth(next);
+          try {
+            window.localStorage.setItem("ambra.leftWidth", String(next));
+          } catch {
+            // ignore storage quota errors
+          }
+        } else {
+          const next = Math.round(Math.min(480, Math.max(280, initialWidth - delta)));
+          setRightWidth(next);
+          try {
+            window.localStorage.setItem("ambra.rightWidth", String(next));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [leftWidth, rightWidth],
+  );
+
   useEffect(() => {
     if (route === "quick-capture") return;
 
@@ -260,6 +328,11 @@ export function App({
         setActiveTab("search");
         return;
       }
+      if (key === "z" && e.shiftKey) {
+        e.preventDefault();
+        toggleZenMode();
+        return;
+      }
       if (key === "," && !e.shiftKey) {
         e.preventDefault();
         setActiveTab("settings");
@@ -273,7 +346,7 @@ export function App({
 
     window.addEventListener("keydown", handleGlobalShortcuts);
     return () => window.removeEventListener("keydown", handleGlobalShortcuts);
-  }, [route]);
+  }, [route, toggleZenMode]);
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -348,6 +421,10 @@ export function App({
       return (
         <VaultWorkbench
           theme={theme}
+          zenMode={zenMode}
+          onToggleZenMode={toggleZenMode}
+          cabinCollapsed={cabinMode === "collapsed"}
+          onExpandCabin={() => setCabinMode("expanded")}
           onOpenQuickSwitcher={() => setQuickSwitcherOpen(true)}
           onSearchTag={(tag) => {
             setPendingSearchQuery(`#${tag}`);
@@ -413,12 +490,22 @@ export function App({
     theme,
   });
 
+  const hideStageTopbar =
+    activeTab === "editor" && CenterViewSlot === undefined;
+  const workbenchStyle = {
+    "--lg-left-width": `${leftWidth}px`,
+    "--lg-right-width": `${rightWidth}px`,
+  } as React.CSSProperties;
+
   return (
     <div
       className="ambra-workbench"
+      style={workbenchStyle}
       data-theme={theme}
       data-left-collapsed={leftCollapsed ? "true" : "false"}
       data-cabin-mode={cabinMode}
+      data-zen-mode={zenMode ? "true" : "false"}
+      data-active-tab={activeTab}
       data-testid="ambra-workbench"
     >
       {/* Left Wing */}
@@ -505,38 +592,54 @@ export function App({
             </button>
           </div>
         </div>
+        {!leftCollapsed && (
+          <div
+            className="ambra-pane-resizer is-left"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整左侧导航栏宽度"
+            title="拖拽调整宽度（双击复位）"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              startPaneResize("left", e.clientX);
+            }}
+            onDoubleClick={() => setLeftWidth(216)}
+          />
+        )}
       </aside>
 
       {/* Center Stage */}
       <main className="ambra-center-stage" aria-label="主工作舞台">
-        <header className="ambra-topbar">
-          <div className="ambra-topbar-left">
-            <span className="ambra-topbar-breadcrumb">
-              Ambra / {activeNav.label}
-            </span>
-          </div>
-          <div className="ambra-topbar-right">
-            <button
-              type="button"
-              className="ambra-topbar-shortcut"
-              aria-label="快速切换笔记"
-              onClick={() => setQuickSwitcherOpen(true)}
-            >
-              <Search size={13} />
-              <span>Ctrl+O</span>
-            </button>
-            {cabinMode === "collapsed" && (
+        {!hideStageTopbar && (
+          <header className="ambra-topbar">
+            <div className="ambra-topbar-left">
+              <span className="ambra-topbar-breadcrumb">
+                Ambra / {activeNav.label}
+              </span>
+            </div>
+            <div className="ambra-topbar-right">
               <button
                 type="button"
-                className="ambra-icon-btn"
-                aria-label="展开陪伴舱"
-                onClick={() => setCabinMode("expanded")}
+                className="ambra-topbar-shortcut"
+                aria-label="快速切换笔记"
+                onClick={() => setQuickSwitcherOpen(true)}
               >
-                <PanelRightOpen size={16} />
+                <Search size={13} />
+                <span>Ctrl+O</span>
               </button>
-            )}
-          </div>
-        </header>
+              {cabinMode === "collapsed" && (
+                <button
+                  type="button"
+                  className="ambra-icon-btn"
+                  aria-label="展开陪伴舱"
+                  onClick={() => setCabinMode("expanded")}
+                >
+                  <PanelRightOpen size={16} />
+                </button>
+              )}
+            </div>
+          </header>
+        )}
         <div className="ambra-center-scroll">
           <div key={activeTab} className="ambra-stage-view">
             {renderCenterStage()}
@@ -550,6 +653,20 @@ export function App({
         data-cabin-mode={cabinMode}
         aria-label="右侧陪伴舱"
       >
+        {cabinMode === "expanded" && (
+          <div
+            className="ambra-pane-resizer is-right"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整右侧陪伴舱宽度"
+            title="拖拽调整宽度（双击复位）"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              startPaneResize("right", e.clientX);
+            }}
+            onDoubleClick={() => setRightWidth(328)}
+          />
+        )}
         {cabinMode === "ribbon" ? (
           <div className="ambra-cabin-ribbon">
             <span className="ambra-orb is-size-sm" aria-hidden="true">
