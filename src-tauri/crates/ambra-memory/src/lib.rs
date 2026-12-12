@@ -282,6 +282,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(out1.added.len(), 1);
+        let initial_scene_id = out1.added[0].scene_id.clone();
+        assert!(initial_scene_id.is_some());
         assert_eq!(out1.staged_candidates.len(), 2);
         assert!(out1
             .staged_candidates
@@ -336,6 +338,14 @@ mod tests {
             chain[1].evolution_prev_id.as_deref(),
             Some(chain[0].id.as_str())
         );
+        assert_eq!(out2.superseded[0].scene_id, initial_scene_id);
+        let scenes = db
+            .memory()
+            .list_scenes(Some(PersonaDimension::ProfileRelations))
+            .await
+            .unwrap();
+        assert_eq!(scenes.len(), 1);
+        assert_eq!(scenes[0].member_count, 2);
 
         // 3. Rejecting a candidate writes tombstone and blocks resurrection even with punctuation changes
         let psych_cand = out1
