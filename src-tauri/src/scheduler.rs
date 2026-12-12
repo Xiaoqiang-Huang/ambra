@@ -1,21 +1,30 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ambra_ai::AiClient;
 use ambra_companion::{
     CompanionRuntime, NightRuminationEngine, ProactivePulseEngine, PulseDecision, RuminationOutcome,
 };
-use ambra_core::dto::{CandidateStatus, MemoryCandidatesUpdatedPayload, ProactiveMessagePayload};
+use ambra_core::dto::{
+    CandidateStatus, MemoryCandidatesUpdatedPayload, ProactiveMessagePayload,
+    ScreenActivityBlockDto, ScreenSenseRunState,
+};
 use ambra_core::{AmbraError, AppConfig};
 use ambra_db::DbHandle;
+use ambra_vision::{OsScreenSource, OsWindowSource, ScreenSenseEngine, ScreenSource, WindowSource};
+use chrono::{DateTime, Local, Utc};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::RwLock;
 use tokio::task::AbortHandle;
 
 use crate::secrets::{slot_secret_account, SecretStore};
+use crate::state::SharedAiClient;
 
 pub const SCHEDULER_TICK_INTERVAL: Duration = Duration::from_secs(15 * 60);
+pub const SCREEN_CACHE_SWEEP_INTERVAL: Duration = Duration::from_secs(30 * 60);
+pub const SCREEN_STATUS_PERIODIC_EMIT_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct SchedulerCycleReport {
@@ -147,6 +156,266 @@ fn load_slot_key(secret_store: &dyn SecretStore, slot: &str) -> Option<String> {
         .and_then(|acc| secret_store.get_secret(&acc).ok().flatten())
 }
 
+#[derive(Debug)]
+pub struct ScreenSenseLoopState {
+    pub last_state: Option<ScreenSenseRunState>,
+    pub last_active_app: Option<Option<String>>,
+    pub last_status_emit: Instant,
+    pub last_sweep: Instant,
+}
+
+impl Default for ScreenSenseLoopState {
+    fn default() -> Self {
+        let now = Instant::now();
+        Self {
+            last_state: None,
+            last_active_app: None,
+            last_status_emit: now,
+            last_sweep: now,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScreenSenseStepReport {
+    pub state: Option<ScreenSenseRunState>,
+    pub active_app: Option<String>,
+    pub status_emitted: bool,
+    pub block_recorded: Option<ScreenActivityBlockDto>,
+    pub cache_swept: bool,
+}
+
+pub fn spawn_screen_sense_loop(
+    engine: Arc<ScreenSenseEngine<OsWindowSource, OsScreenSource, SharedAiClient>>,
+    config_lock: Arc<RwLock<AppConfig>>,
+    active_doc_ai_excluded: Arc<AtomicBool>,
+    secret_store: Arc<dyn SecretStore>,
+    app_handle: Option<AppHandle>,
+) -> AbortHandle {
+    let join = tokio::spawn(async move {
+        let mut loop_state = ScreenSenseLoopState::default();
+        loop {
+            let cfg = config_lock.read().await.clone();
+            if !cfg.screen_sense.enabled {
+                break;
+            }
+
+            let excluded = active_doc_ai_excluded.load(Ordering::Relaxed);
+            if let Err(err) = run_screen_sense_step(
+                engine.as_ref(),
+                &cfg,
+                excluded,
+                secret_store.as_ref(),
+                app_handle.as_ref(),
+                &mut loop_state,
+            )
+            .await
+            {
+                eprintln!("[Ambra] Screen sense loop error: {err}");
+            }
+
+            let sleep_secs = u64::from(cfg.screen_sense.poll_interval_sec.max(3));
+            tokio::time::sleep(Duration::from_secs(sleep_secs)).await;
+        }
+    });
+
+    join.abort_handle()
+}
+
+pub async fn run_screen_sense_step<W: WindowSource, S: ScreenSource, C: AiClient>(
+    engine: &ScreenSenseEngine<W, S, C>,
+    config: &AppConfig,
+    active_doc_ai_excluded: bool,
+    secret_store: &dyn SecretStore,
+    app_handle: Option<&AppHandle>,
+    loop_state: &mut ScreenSenseLoopState,
+) -> Result<ScreenSenseStepReport, AmbraError> {
+    if !config.screen_sense.enabled {
+        return Ok(ScreenSenseStepReport::default());
+    }
+
+    let mut report = ScreenSenseStepReport::default();
+    let mut status_dirty = false;
+
+    match engine
+        .process_l0_tick(&config.screen_sense, active_doc_ai_excluded)
+        .await
+    {
+        Ok(tick) => {
+            report.state = Some(tick.state);
+            report.active_app = tick.active_app.clone();
+            let state_changed = loop_state.last_state != Some(tick.state);
+            let app_changed = loop_state.last_active_app.as_ref() != Some(&tick.active_app);
+            let periodic_due =
+                loop_state.last_status_emit.elapsed() >= SCREEN_STATUS_PERIODIC_EMIT_INTERVAL;
+            if state_changed || app_changed || periodic_due {
+                loop_state.last_state = Some(tick.state);
+                loop_state.last_active_app = Some(tick.active_app);
+                status_dirty = true;
+            }
+        }
+        Err(err) => {
+            eprintln!("[Ambra] screen_sense L0 tick skipped: {err}");
+        }
+    }
+
+    if engine
+        .should_flush_batch(Utc::now(), &config.screen_sense)
+        .await
+    {
+        let vision_key = load_slot_key(secret_store, "vision");
+        match engine
+            .flush_batch(
+                &config.screen_sense,
+                &config.ai_slots.vision,
+                vision_key.as_deref(),
+            )
+            .await
+        {
+            Ok(Some(block)) => {
+                if let Some(handle) = app_handle {
+                    let _ = handle.emit("screen:block-recorded", block.clone());
+                }
+                report.block_recorded = Some(block);
+                status_dirty = true;
+            }
+            Ok(None) => {
+                status_dirty = true;
+            }
+            Err(err) => {
+                eprintln!("[Ambra] screen_sense flush_batch error: {err}");
+            }
+        }
+    }
+
+    if loop_state.last_sweep.elapsed() >= SCREEN_CACHE_SWEEP_INTERVAL {
+        match engine.sweep_cache(&config.screen_sense) {
+            Ok(_) => {
+                loop_state.last_sweep = Instant::now();
+                report.cache_swept = true;
+            }
+            Err(err) => {
+                eprintln!("[Ambra] screen_sense cache sweep error: {err}");
+            }
+        }
+    }
+
+    if status_dirty {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        if let Ok(status) = engine.get_status(&today, &config.screen_sense).await {
+            if let Some(handle) = app_handle {
+                let _ = handle.emit("screen:status-changed", status);
+            }
+            loop_state.last_status_emit = Instant::now();
+            report.status_emitted = true;
+        }
+    }
+
+    Ok(report)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_screen_sense_step_at<W: WindowSource, S: ScreenSource, C: AiClient>(
+    engine: &ScreenSenseEngine<W, S, C>,
+    config: &AppConfig,
+    active_doc_ai_excluded: bool,
+    secret_store: &dyn SecretStore,
+    app_handle: Option<&AppHandle>,
+    loop_state: &mut ScreenSenseLoopState,
+    now_utc: DateTime<Utc>,
+    now_local: DateTime<Local>,
+) -> Result<ScreenSenseStepReport, AmbraError> {
+    if !config.screen_sense.enabled {
+        return Ok(ScreenSenseStepReport::default());
+    }
+
+    let mut report = ScreenSenseStepReport::default();
+    let mut status_dirty = false;
+    let today = now_local.format("%Y-%m-%d").to_string();
+
+    match engine
+        .process_l0_tick_at(
+            now_utc,
+            now_local,
+            &config.screen_sense,
+            active_doc_ai_excluded,
+        )
+        .await
+    {
+        Ok(tick) => {
+            report.state = Some(tick.state);
+            report.active_app = tick.active_app.clone();
+            let state_changed = loop_state.last_state != Some(tick.state);
+            let app_changed = loop_state.last_active_app.as_ref() != Some(&tick.active_app);
+            let periodic_due =
+                loop_state.last_status_emit.elapsed() >= SCREEN_STATUS_PERIODIC_EMIT_INTERVAL;
+            if state_changed || app_changed || periodic_due {
+                loop_state.last_state = Some(tick.state);
+                loop_state.last_active_app = Some(tick.active_app);
+                status_dirty = true;
+            }
+        }
+        Err(err) => {
+            eprintln!("[Ambra] screen_sense L0 tick skipped: {err}");
+        }
+    }
+
+    if engine
+        .should_flush_batch(now_utc, &config.screen_sense)
+        .await
+    {
+        let vision_key = load_slot_key(secret_store, "vision");
+        match engine
+            .flush_batch_at(
+                now_utc,
+                &today,
+                &config.screen_sense,
+                &config.ai_slots.vision,
+                vision_key.as_deref(),
+            )
+            .await
+        {
+            Ok(Some(block)) => {
+                if let Some(handle) = app_handle {
+                    let _ = handle.emit("screen:block-recorded", block.clone());
+                }
+                report.block_recorded = Some(block);
+                status_dirty = true;
+            }
+            Ok(None) => {
+                status_dirty = true;
+            }
+            Err(err) => {
+                eprintln!("[Ambra] screen_sense flush_batch error: {err}");
+            }
+        }
+    }
+
+    if loop_state.last_sweep.elapsed() >= SCREEN_CACHE_SWEEP_INTERVAL {
+        match engine.sweep_cache(&config.screen_sense) {
+            Ok(_) => {
+                loop_state.last_sweep = Instant::now();
+                report.cache_swept = true;
+            }
+            Err(err) => {
+                eprintln!("[Ambra] screen_sense cache sweep error: {err}");
+            }
+        }
+    }
+
+    if status_dirty {
+        if let Ok(status) = engine.get_status(&today, &config.screen_sense).await {
+            if let Some(handle) = app_handle {
+                let _ = handle.emit("screen:status-changed", status);
+            }
+            loop_state.last_status_emit = Instant::now();
+            report.status_emitted = true;
+        }
+    }
+
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +461,168 @@ mod tests {
             .unwrap();
 
         assert!(matches!(report.pulse, PulseDecision::Dispatched { .. }));
+    }
+
+    #[tokio::test]
+    async fn screen_sense_step_tracks_status_flushes_batch_and_sweeps_cache() {
+        use ambra_core::config::ScreenStorageMode;
+        use ambra_core::dto::ScreenAnalysisMode;
+        use ambra_vision::{
+            ActiveWindowSnapshot, MockScreenSource, MockWindowSource, VisionStateService,
+        };
+        use chrono::TimeZone;
+        use tempfile::tempdir;
+
+        let tmp = tempdir().unwrap();
+        let vault_dir = tmp.path().join("Vault");
+        let cache_dir = tmp.path().join("Cache");
+        std::fs::create_dir_all(&vault_dir).unwrap();
+
+        let db = DbHandle::open_in_memory().unwrap();
+        let win_source = MockWindowSource::new(ActiveWindowSnapshot {
+            app_name: "Code.exe".to_string(),
+            window_title: "scheduler.rs - ambra".to_string(),
+            x: 100,
+            y: 100,
+            width: 1200,
+            height: 800,
+            idle_sec: 1,
+            is_fullscreen: false,
+        });
+        let screen_source = MockScreenSource::default();
+        let ai = MockAiClient::new();
+        let vision_state = VisionStateService::default();
+
+        let engine = ScreenSenseEngine::new(
+            db.clone(),
+            vault_dir,
+            &cache_dir,
+            win_source.clone(),
+            screen_source,
+            ai,
+            vision_state.clone(),
+        )
+        .unwrap();
+
+        let mut cfg = AppConfig::default();
+        cfg.enable_screen_sense_with_consent(1).unwrap();
+        cfg.screen_sense.batch_interval_min = 1;
+        cfg.screen_sense.storage_mode = ScreenStorageMode::MetadataOnly;
+
+        let secrets = MemoryKeyringStore::new();
+        let mut loop_state = ScreenSenseLoopState::default();
+
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 12, 14, 0, 0).unwrap();
+        let l0 = Local.with_ymd_and_hms(2026, 12, 12, 14, 0, 0).unwrap();
+
+        // First tick detects active app & emits status change, no batch flush yet
+        let r0 = run_screen_sense_step_at(
+            &engine,
+            &cfg,
+            false,
+            &secrets,
+            None,
+            &mut loop_state,
+            t0,
+            l0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r0.state, Some(ScreenSenseRunState::Active));
+        assert_eq!(r0.active_app.as_deref(), Some("Code.exe"));
+        assert!(r0.status_emitted);
+        assert!(r0.block_recorded.is_none());
+
+        // Subsequent ticks within poll window keep accumulating active dwell without re-emitting status
+        for offset in [10i64, 20, 30] {
+            let r_mid = run_screen_sense_step_at(
+                &engine,
+                &cfg,
+                false,
+                &secrets,
+                None,
+                &mut loop_state,
+                t0 + Duration::seconds(offset),
+                l0 + Duration::seconds(offset),
+            )
+            .await
+            .unwrap();
+            assert!(!r_mid.status_emitted);
+            assert!(r_mid.block_recorded.is_none());
+        }
+
+        // Switching app emits status change
+        win_source.set_snapshot(ActiveWindowSnapshot {
+            app_name: "Firefox.exe".to_string(),
+            window_title: "Rust Docs".to_string(),
+            x: 100,
+            y: 100,
+            width: 1200,
+            height: 800,
+            idle_sec: 1,
+            is_fullscreen: false,
+        });
+        let r2 = run_screen_sense_step_at(
+            &engine,
+            &cfg,
+            false,
+            &secrets,
+            None,
+            &mut loop_state,
+            t0 + Duration::seconds(40),
+            l0 + Duration::seconds(40),
+        )
+        .await
+        .unwrap();
+        assert!(r2.status_emitted);
+        assert_eq!(r2.active_app.as_deref(), Some("Firefox.exe"));
+
+        // Accumulate >= 60s total active dwell before batch flush
+        let r2b = run_screen_sense_step_at(
+            &engine,
+            &cfg,
+            false,
+            &secrets,
+            None,
+            &mut loop_state,
+            t0 + Duration::seconds(52),
+            l0 + Duration::seconds(52),
+        )
+        .await
+        .unwrap();
+        assert!(r2b.block_recorded.is_none());
+
+        // Advancing past batch_interval_min (65s) triggers flush_batch & block_recorded
+        let r3 = run_screen_sense_step_at(
+            &engine,
+            &cfg,
+            false,
+            &secrets,
+            None,
+            &mut loop_state,
+            t0 + Duration::seconds(65),
+            l0 + Duration::seconds(65),
+        )
+        .await
+        .unwrap();
+        let block = r3.block_recorded.expect("expected batch flush block");
+        assert_eq!(block.analysis_mode, ScreenAnalysisMode::L0TextFallback);
+        assert!(r3.status_emitted);
+
+        // Sweeps cache when 30-min interval has elapsed
+        loop_state.last_sweep = Instant::now() - std::time::Duration::from_secs(31 * 60);
+        let r4 = run_screen_sense_step_at(
+            &engine,
+            &cfg,
+            false,
+            &secrets,
+            None,
+            &mut loop_state,
+            t0 + Duration::seconds(70),
+            l0 + Duration::seconds(70),
+        )
+        .await
+        .unwrap();
+        assert!(r4.cache_swept);
     }
 }

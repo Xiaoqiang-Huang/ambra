@@ -44,6 +44,14 @@ pub fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, is_paused: bool) -> tauri
     )
 }
 
+pub fn refresh_tray_pause_state<R: Runtime>(app: &AppHandle<R>, is_paused: bool) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(next_menu) = build_tray_menu(app, is_paused) {
+            let _ = tray.set_menu(Some(next_menu));
+        }
+    }
+}
+
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -94,22 +102,14 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = tauri::async_runtime::block_on(async {
                     state.pause_screen_sense(Some(30), Some(app)).await
                 });
-                if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                    if let Ok(next_menu) = build_tray_menu(app, true) {
-                        let _ = tray.set_menu(Some(next_menu));
-                    }
-                }
+                refresh_tray_pause_state(app, true);
             }
             MENU_RESUME_SCREEN_ID => {
                 let state = app.state::<AppState>();
                 let _ = tauri::async_runtime::block_on(async {
                     state.resume_screen_sense(Some(app)).await
                 });
-                if let Some(tray) = app.tray_by_id(TRAY_ID) {
-                    if let Ok(next_menu) = build_tray_menu(app, false) {
-                        let _ = tray.set_menu(Some(next_menu));
-                    }
-                }
+                refresh_tray_pause_state(app, false);
             }
             MENU_QUIT_ID => {
                 app.exit(0);

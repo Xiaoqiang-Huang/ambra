@@ -1,29 +1,117 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ambra_ai::{AiClient, HttpAiClient};
+use ambra_ai::{
+    AiClient, ChatCompletionRequest, ChatCompletionResponse, ConnectionTestResult, HttpAiClient,
+    OllamaModelInfo,
+};
 use ambra_companion::CompanionRuntime;
-use ambra_core::config::compute_vault_id;
+use ambra_core::config::{compute_vault_id, ScreenStorageMode};
 use ambra_core::dto::{
     AppHealthDto, BudgetBucket, BudgetStatusDto, ScreenCacheStatsDto, ScreenSenseRunState,
     ScreenSenseStatusDto, VaultIndexUpdatedPayload, VaultInfo,
 };
-use ambra_core::{validate_cache_isolation, AiProviderKind, AmbraError, AppConfig, AppPaths};
+use ambra_core::{
+    validate_cache_isolation, AiProviderKind, AiSlotConfig, AmbraError, AppConfig, AppPaths,
+};
 use ambra_db::repos::vault_repo::{DocChunkInput, DocLinkInput, UpsertDocumentInput};
 use ambra_db::DbHandle;
 use ambra_vault::{
     parse_document, start_vault_watcher, ParsedVaultDoc, VaultEngine, VaultWatchEvent,
     VaultWatcherHandle,
 };
-use ambra_vision::VisionStateService;
+use ambra_vision::{OsScreenSource, OsWindowSource, ScreenSenseEngine, VisionStateService};
 use chrono::{DateTime, Duration as ChronoDuration, Local, Utc};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::AbortHandle;
 
 use crate::secrets::{slot_secret_account, OsKeyringStore, SecretStore};
+
+#[derive(Clone)]
+pub struct SharedAiClient(pub Arc<dyn AiClient>);
+
+impl AiClient for SharedAiClient {
+    fn complete_chat<'life0, 'life1, 'life2, 'async_trait>(
+        &'life0 self,
+        slot: &'life1 AiSlotConfig,
+        api_key: Option<&'life2 str>,
+        req: ChatCompletionRequest,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<ChatCompletionResponse, AmbraError>> + Send + 'async_trait>,
+    >
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait,
+    {
+        self.0.complete_chat(slot, api_key, req)
+    }
+
+    fn complete_chat_stream<'life0, 'life1, 'life2, 'async_trait>(
+        &'life0 self,
+        slot: &'life1 AiSlotConfig,
+        api_key: Option<&'life2 str>,
+        req: ChatCompletionRequest,
+        on_delta: mpsc::UnboundedSender<String>,
+    ) -> Pin<
+        Box<dyn Future<Output = Result<ChatCompletionResponse, AmbraError>> + Send + 'async_trait>,
+    >
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait,
+    {
+        self.0.complete_chat_stream(slot, api_key, req, on_delta)
+    }
+
+    fn embed<'life0, 'life1, 'life2, 'async_trait>(
+        &'life0 self,
+        slot: &'life1 AiSlotConfig,
+        api_key: Option<&'life2 str>,
+        inputs: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Vec<f32>>, AmbraError>> + Send + 'async_trait>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait,
+    {
+        self.0.embed(slot, api_key, inputs)
+    }
+
+    fn test_connection<'life0, 'life1, 'life2, 'async_trait>(
+        &'life0 self,
+        slot: &'life1 AiSlotConfig,
+        api_key: Option<&'life2 str>,
+    ) -> Pin<Box<dyn Future<Output = ConnectionTestResult> + Send + 'async_trait>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait,
+    {
+        self.0.test_connection(slot, api_key)
+    }
+
+    fn detect_local_ollama<'life0, 'life1, 'async_trait>(
+        &'life0 self,
+        base_url: &'life1 str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<OllamaModelInfo>, AmbraError>> + Send + 'async_trait>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        Self: 'async_trait,
+    {
+        self.0.detect_local_ollama(base_url)
+    }
+}
 
 const MAX_RECENT_VAULTS: usize = 10;
 const EMBEDDING_BATCH_SIZE: usize = 32;
@@ -129,6 +217,9 @@ pub struct ActiveVaultRuntime {
     pub watcher_handle: Arc<Mutex<Option<VaultWatcherHandle>>>,
     pub watcher_task: Option<AbortHandle>,
     pub scheduler_task: Option<AbortHandle>,
+    pub screen_engine:
+        Option<Arc<ScreenSenseEngine<OsWindowSource, OsScreenSource, SharedAiClient>>>,
+    pub screen_task: Option<AbortHandle>,
 }
 
 impl std::fmt::Debug for ActiveVaultRuntime {
@@ -140,12 +231,17 @@ impl std::fmt::Debug for ActiveVaultRuntime {
             .field("screen_cache_dir", &self.screen_cache_dir)
             .field("has_watcher_task", &self.watcher_task.is_some())
             .field("has_scheduler_task", &self.scheduler_task.is_some())
+            .field("has_screen_engine", &self.screen_engine.is_some())
+            .field("has_screen_task", &self.screen_task.is_some())
             .finish()
     }
 }
 
 impl ActiveVaultRuntime {
     pub fn shutdown(&mut self) {
+        if let Some(abort) = self.screen_task.take() {
+            abort.abort();
+        }
         if let Some(abort) = self.scheduler_task.take() {
             abort.abort();
         }
@@ -423,6 +519,37 @@ impl AppState {
             app_handle.cloned(),
         );
 
+        let cfg_snapshot = self.config.read().await.clone();
+        let (screen_engine, screen_task) = if cfg_snapshot.screen_sense.enabled
+            && cfg_snapshot.screen_sense.consent_version.unwrap_or(0) >= 1
+        {
+            let engine = Arc::new(ScreenSenseEngine::with_os_sources(
+                db.clone(),
+                canonical_root.clone(),
+                &screen_cache_dir,
+                SharedAiClient(self.ai_client.clone()),
+                (*self.screen_reader).clone(),
+            )?);
+            let active_pause =
+                (*self.screen_paused_until.read().await).filter(|dt| *dt > Utc::now());
+            if active_pause.is_some() {
+                engine.set_paused_until(active_pause).await;
+            }
+            if let Err(err) = engine.sweep_cache(&cfg_snapshot.screen_sense) {
+                eprintln!("[Ambra] Startup screen cache sweep warning: {err}");
+            }
+            let task = crate::scheduler::spawn_screen_sense_loop(
+                engine.clone(),
+                self.config.clone(),
+                self.active_doc_ai_excluded.clone(),
+                self.secret_store.clone(),
+                app_handle.cloned(),
+            );
+            (Some(engine), Some(task))
+        } else {
+            (None, None)
+        };
+
         let runtime = ActiveVaultRuntime {
             vault_id: vault_id.clone(),
             root_path: canonical_root.clone(),
@@ -433,6 +560,8 @@ impl AppState {
             watcher_handle: Arc::new(Mutex::new(Some(watcher_handle))),
             watcher_task: Some(watcher_join.abort_handle()),
             scheduler_task: Some(scheduler_task),
+            screen_engine,
+            screen_task,
         };
 
         {
@@ -516,8 +645,13 @@ impl AppState {
         app_handle: Option<&AppHandle>,
     ) -> Result<ScreenSenseStatusDto, AmbraError> {
         let until = match minutes {
-            Some(m) if m > 0 => Utc::now() + ChronoDuration::minutes(i64::from(m)),
-            _ => {
+            Some(0) => {
+                return Err(AmbraError::Validation(
+                    "Pause duration in minutes must be >= 1".to_string(),
+                ));
+            }
+            Some(m) => Utc::now() + ChronoDuration::minutes(i64::from(m)),
+            None => {
                 let tomorrow = Local::now().date_naive() + ChronoDuration::days(1);
                 let midnight = tomorrow
                     .and_hms_opt(0, 0, 0)
@@ -533,8 +667,18 @@ impl AppState {
             let mut guard = self.screen_paused_until.write().await;
             *guard = Some(until);
         }
+        let engine_opt = self
+            .active_vault
+            .read()
+            .await
+            .as_ref()
+            .and_then(|rt| rt.screen_engine.clone());
+        if let Some(engine) = engine_opt {
+            engine.set_paused_until(Some(until)).await;
+        }
         let status = self.build_screen_sense_status().await;
         if let Some(handle) = app_handle {
+            crate::tray::refresh_tray_pause_state(handle, true);
             let _ = handle.emit("screen:status-changed", status.clone());
         }
         Ok(status)
@@ -548,8 +692,18 @@ impl AppState {
             let mut guard = self.screen_paused_until.write().await;
             *guard = None;
         }
+        let engine_opt = self
+            .active_vault
+            .read()
+            .await
+            .as_ref()
+            .and_then(|rt| rt.screen_engine.clone());
+        if let Some(engine) = engine_opt {
+            engine.set_paused_until(None).await;
+        }
         let status = self.build_screen_sense_status().await;
         if let Some(handle) = app_handle {
+            crate::tray::refresh_tray_pause_state(handle, false);
             let _ = handle.emit("screen:status-changed", status.clone());
         }
         Ok(status)
@@ -557,21 +711,51 @@ impl AppState {
 
     pub async fn build_screen_sense_status(&self) -> ScreenSenseStatusDto {
         let config = self.get_config().await;
-        let paused_until_dt = *self.screen_paused_until.read().await;
         let now = Utc::now();
+        let paused_until_dt = *self.screen_paused_until.read().await;
         let active_pause = paused_until_dt.filter(|dt| *dt > now);
-
-        let state = if !config.screen_sense.enabled {
-            ScreenSenseRunState::Off
-        } else if active_pause.is_some() {
-            ScreenSenseRunState::Paused
-        } else {
-            ScreenSenseRunState::Active
-        };
+        if paused_until_dt.is_some() && active_pause.is_none() {
+            let mut guard = self.screen_paused_until.write().await;
+            *guard = None;
+        }
 
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let budget = if let Some(runtime) = self.active_vault.read().await.as_ref() {
-            runtime
+        let runtime_opt = self.active_vault.read().await.clone();
+
+        if let Some(ref runtime) = runtime_opt {
+            if let Some(ref engine) = runtime.screen_engine {
+                if active_pause.is_none() && paused_until_dt.is_some() {
+                    engine.set_paused_until(None).await;
+                }
+                if let Ok(mut status) = engine.get_status(&today, &config.screen_sense).await {
+                    if active_pause.is_none() {
+                        status.paused_until = None;
+                        if status.state == ScreenSenseRunState::Paused {
+                            status.state = if config.screen_sense.enabled {
+                                ScreenSenseRunState::Active
+                            } else {
+                                ScreenSenseRunState::Off
+                            };
+                        }
+                    }
+                    return status;
+                }
+            }
+
+            let state = if !config.screen_sense.enabled {
+                ScreenSenseRunState::Off
+            } else if active_pause.is_some() {
+                ScreenSenseRunState::Paused
+            } else {
+                ScreenSenseRunState::Active
+            };
+
+            let cache_stats = read_cache_stats_readonly(
+                &runtime.screen_cache_dir,
+                config.screen_sense.storage_mode,
+                config.screen_sense.ring_max_mb,
+            );
+            let budget = runtime
                 .db
                 .budget()
                 .get_usage(
@@ -587,16 +771,25 @@ impl AppState {
                     limit: config.screen_sense.daily_vlm_budget,
                     tokens_in: 0,
                     tokens_out: 0,
-                })
+                });
+
+            return ScreenSenseStatusDto {
+                enabled: config.screen_sense.enabled,
+                paused_until: active_pause.map(|dt| dt.to_rfc3339()),
+                state,
+                active_app: None,
+                cache_stats,
+                budget,
+                storage_mode: config.screen_sense.storage_mode,
+            };
+        }
+
+        let state = if !config.screen_sense.enabled {
+            ScreenSenseRunState::Off
+        } else if active_pause.is_some() {
+            ScreenSenseRunState::Paused
         } else {
-            BudgetStatusDto {
-                date: today,
-                bucket: BudgetBucket::ScreenVlm,
-                calls_used: 0,
-                limit: config.screen_sense.daily_vlm_budget,
-                tokens_in: 0,
-                tokens_out: 0,
-            }
+            ScreenSenseRunState::Active
         };
 
         ScreenSenseStatusDto {
@@ -607,9 +800,19 @@ impl AppState {
             cache_stats: ScreenCacheStatsDto {
                 bytes_used: 0,
                 file_count: 0,
-                max_bytes: u64::from(config.screen_sense.ring_max_mb) * 1024 * 1024,
+                max_bytes: cache_max_bytes(
+                    config.screen_sense.storage_mode,
+                    config.screen_sense.ring_max_mb,
+                ),
             },
-            budget,
+            budget: BudgetStatusDto {
+                date: today,
+                bucket: BudgetBucket::ScreenVlm,
+                calls_used: 0,
+                limit: config.screen_sense.daily_vlm_budget,
+                tokens_in: 0,
+                tokens_out: 0,
+            },
             storage_mode: config.screen_sense.storage_mode,
         }
     }
@@ -789,7 +992,72 @@ fn load_config_from_disk(path: &Path) -> Result<AppConfig, AmbraError> {
     Ok(cfg)
 }
 
-fn save_config_to_disk(path: &Path, config: &AppConfig) -> Result<(), AmbraError> {
+pub(crate) fn cache_max_bytes(storage_mode: ScreenStorageMode, ring_max_mb: u32) -> u64 {
+    match storage_mode {
+        ScreenStorageMode::MetadataOnly => 0,
+        ScreenStorageMode::BurnAfterAnalysis => 20 * 1024 * 1024,
+        ScreenStorageMode::RingBuffer => u64::from(ring_max_mb) * 1024 * 1024,
+    }
+}
+
+pub(crate) fn read_cache_stats_readonly(
+    cache_dir: &Path,
+    storage_mode: ScreenStorageMode,
+    ring_max_mb: u32,
+) -> ScreenCacheStatsDto {
+    let mut bytes_used = 0u64;
+    let mut file_count = 0usize;
+    for sub in ["staging", "ring"] {
+        let dir = cache_dir.join(sub);
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        bytes_used = bytes_used.saturating_add(meta.len());
+                        file_count += 1;
+                    }
+                }
+            }
+        }
+    }
+    ScreenCacheStatsDto {
+        bytes_used,
+        file_count,
+        max_bytes: cache_max_bytes(storage_mode, ring_max_mb),
+    }
+}
+
+pub(crate) fn purge_cache_dir_if_exists(cache_dir: &Path) -> Result<(), AmbraError> {
+    for sub in ["staging", "ring"] {
+        let dir = cache_dir.join(sub);
+        if !dir.exists() {
+            continue;
+        }
+        let entries = std::fs::read_dir(&dir).map_err(|e| {
+            AmbraError::VaultIo(format!("Failed to read cache dir '{}': {e}", dir.display()))
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|e| {
+                AmbraError::VaultIo(format!(
+                    "Failed reading cache entry in '{}': {e}",
+                    dir.display()
+                ))
+            })?;
+            let path = entry.path();
+            if path.is_file() {
+                std::fs::remove_file(&path).map_err(|e| {
+                    AmbraError::VaultIo(format!(
+                        "Failed to remove cache file '{}': {e}",
+                        path.display()
+                    ))
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn save_config_to_disk(path: &Path, config: &AppConfig) -> Result<(), AmbraError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
             AmbraError::VaultIo(format!(
