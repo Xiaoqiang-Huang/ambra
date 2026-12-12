@@ -4,7 +4,8 @@ use std::time::{Duration, Instant};
 
 use ambra_ai::AiClient;
 use ambra_companion::{
-    CompanionRuntime, NightRuminationEngine, ProactivePulseEngine, PulseDecision, RuminationOutcome,
+    CompanionRuntime, IdleConsolidationEngine, IdleConsolidationOutcome, NightRuminationEngine,
+    ProactivePulseEngine, PulseDecision, RuminationOutcome,
 };
 use ambra_core::dto::{
     CandidateStatus, MemoryCandidatesUpdatedPayload, ProactiveMessagePayload,
@@ -12,6 +13,7 @@ use ambra_core::dto::{
 };
 use ambra_core::{AmbraError, AppConfig};
 use ambra_db::DbHandle;
+use ambra_vault::VaultEngine;
 use ambra_vision::{OsScreenSource, OsWindowSource, ScreenSenseEngine, ScreenSource, WindowSource};
 use chrono::{DateTime, Local, Utc};
 use tauri::{AppHandle, Emitter};
@@ -29,11 +31,15 @@ pub const SCREEN_STATUS_PERIODIC_EMIT_INTERVAL: Duration = Duration::from_secs(6
 #[derive(Debug, Clone)]
 pub struct SchedulerCycleReport {
     pub pulse: PulseDecision,
+    pub idle_consolidation: IdleConsolidationOutcome,
     pub rumination: RuminationOutcome,
+    pub overview_exported: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_vault_scheduler(
     db: DbHandle,
+    vault: VaultEngine,
     config_lock: Arc<RwLock<AppConfig>>,
     companion: Arc<CompanionRuntime>,
     ai_client: Arc<dyn AiClient>,
@@ -50,6 +56,7 @@ pub fn spawn_vault_scheduler(
             interval.tick().await;
             if let Err(err) = run_scheduler_cycle(
                 &db,
+                Some(&vault),
                 &config_lock,
                 &companion,
                 ai_client.as_ref(),
@@ -68,6 +75,7 @@ pub fn spawn_vault_scheduler(
 
 pub async fn run_scheduler_cycle(
     db: &DbHandle,
+    vault: Option<&VaultEngine>,
     config_lock: &Arc<RwLock<AppConfig>>,
     companion: &Arc<CompanionRuntime>,
     ai_client: &dyn AiClient,
@@ -121,6 +129,16 @@ pub async fn run_scheduler_cycle(
         }
     }
 
+    let idle_consolidation = IdleConsolidationEngine::run_if_due(
+        db,
+        &config,
+        ai_client,
+        background_key.as_deref(),
+        chat_key.as_deref(),
+        embedding_key.as_deref(),
+    )
+    .await?;
+
     let rumination = NightRuminationEngine::run_if_due(
         db,
         &config,
@@ -132,14 +150,14 @@ pub async fn run_scheduler_cycle(
     )
     .await?;
 
-    if rumination.candidates_created > 0 {
+    if idle_consolidation.candidates_created + rumination.candidates_created > 0 {
         if let Some(handle) = app_handle {
             let pending_count = db
                 .memory()
                 .list_candidates(Some(CandidateStatus::Pending))
                 .await
                 .map(|v| v.len())
-                .unwrap_or(rumination.candidates_created);
+                .unwrap_or(idle_consolidation.candidates_created + rumination.candidates_created);
             let _ = handle.emit(
                 "memory:candidates-updated",
                 MemoryCandidatesUpdatedPayload { pending_count },
@@ -147,7 +165,28 @@ pub async fn run_scheduler_cycle(
         }
     }
 
-    Ok(SchedulerCycleReport { pulse, rumination })
+    let mut overview_exported = false;
+    if rumination.ran && config.memory.self_overview_export_enabled {
+        if let Some(v) = vault {
+            if ambra_memory::export_self_overview_md(
+                v,
+                &db.memory(),
+                &config.memory.self_overview_path,
+            )
+            .await
+            .is_ok()
+            {
+                overview_exported = true;
+            }
+        }
+    }
+
+    Ok(SchedulerCycleReport {
+        pulse,
+        idle_consolidation,
+        rumination,
+        overview_exported,
+    })
 }
 
 fn load_slot_key(secret_store: &dyn SecretStore, slot: &str) -> Option<String> {
@@ -471,9 +510,17 @@ mod tests {
             .await
             .unwrap();
 
-        let report = run_scheduler_cycle(&db, &config_lock, &companion, &mock_ai, &secrets, None)
-            .await
-            .unwrap();
+        let report = run_scheduler_cycle(
+            &db,
+            None,
+            &config_lock,
+            &companion,
+            &mock_ai,
+            &secrets,
+            None,
+        )
+        .await
+        .unwrap();
 
         assert!(matches!(report.pulse, PulseDecision::Dispatched { .. }));
     }

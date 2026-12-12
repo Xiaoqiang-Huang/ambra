@@ -542,6 +542,7 @@ impl AppState {
 
         let scheduler_task = crate::scheduler::spawn_vault_scheduler(
             db.clone(),
+            vault.clone(),
             self.config.clone(),
             self.companion.clone(),
             self.ai_client.clone(),
