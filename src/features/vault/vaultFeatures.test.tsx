@@ -493,6 +493,29 @@ describe("Vault M1 UI features", () => {
       "source",
     );
 
+    // Cycle reading measure: wide -> standard -> full -> wide
+    expect(screen.getByTestId("ambra-markdown-editor")).toHaveAttribute(
+      "data-measure",
+      "wide",
+    );
+    fireEvent.click(screen.getByLabelText("切换排版宽度"));
+    expect(screen.getByTestId("ambra-markdown-editor")).toHaveAttribute(
+      "data-measure",
+      "standard",
+    );
+    fireEvent.click(screen.getByLabelText("切换排版宽度"));
+    expect(screen.getByTestId("ambra-markdown-editor")).toHaveAttribute(
+      "data-measure",
+      "full",
+    );
+
+    // Apply Markdown quick-format button (Bold)
+    expect(screen.getByTestId("markdown-format-ribbon")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("格式：加粗"));
+    expect(useEditorStore.getState().draftsByPath["Notes/A.md"]).toContain(
+      "**加粗文本**",
+    );
+
     // Toggle inspector off & on
     fireEvent.click(screen.getByRole("button", { name: "收起大纲与双链" }));
     expect(screen.queryByTestId("workbench-inspector")).toBeNull();
