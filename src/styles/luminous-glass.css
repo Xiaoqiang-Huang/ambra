@@ -1669,3 +1669,616 @@ body,
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* ==========================================================================
+   M2: 5D Persona Memory Atlas, Candidates, Evolution & Mental Model
+   ========================================================================== */
+.ambra-nav-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-nav-badge {
+  color: #081224;
+}
+
+.ambra-left-wing[data-collapsed="true"] .ambra-nav-badge {
+  display: none;
+}
+
+.ambra-memory-tab-host {
+  width: 100%;
+}
+
+.ambra-memory-workbench {
+  gap: 18px;
+}
+
+.ambra-memory-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ambra-memory-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ambra-memory-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ambra-memory-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--lg-hairline);
+  flex-wrap: wrap;
+}
+
+.ambra-memory-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--lg-muted);
+  transition: background-color 160ms var(--lg-motion-curve), color 160ms var(--lg-motion-curve);
+}
+
+.ambra-memory-subtab:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
+}
+
+.ambra-memory-subtab.is-active {
+  background: var(--lg-accent-soft);
+  border-color: var(--lg-accent);
+  color: var(--lg-accent-ink);
+  font-weight: 650;
+}
+
+.ambra-memory-atlas,
+.ambra-candidate-queue,
+.ambra-mental-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-dimension-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ambra-dimension-pill {
+  padding: 5px 12px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-size: 12.5px;
+  color: var(--lg-muted);
+  transition: background-color 150ms var(--lg-motion-curve), color 150ms var(--lg-motion-curve);
+}
+
+.ambra-dimension-pill:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
+}
+
+.ambra-dimension-pill.is-active {
+  background: var(--lg-chip-purple-bg);
+  border-color: rgba(124, 58, 237, 0.35);
+  color: var(--lg-chip-purple-ink);
+  font-weight: 600;
+}
+
+.ambra-memory-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ambra-filter-select {
+  width: auto;
+  min-width: 112px;
+}
+
+.ambra-memory-grid,
+.ambra-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-memory-card.is-boundary-pinned {
+  border-color: rgba(239, 68, 68, 0.32);
+  background: linear-gradient(
+    135deg,
+    rgba(254, 242, 242, 0.72),
+    var(--lg-wing-bg)
+  );
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-memory-card.is-boundary-pinned {
+  border-color: rgba(248, 113, 113, 0.34);
+  background: linear-gradient(
+    135deg,
+    rgba(127, 29, 29, 0.22),
+    var(--lg-wing-bg)
+  );
+}
+
+.ambra-memory-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ambra-memory-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--lg-capsule-radius);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--lg-surface-subtle);
+  color: var(--lg-ink);
+}
+
+.ambra-role-badge.is-self {
+  background: rgba(59, 130, 246, 0.12);
+  color: #1d4ed8;
+}
+
+.ambra-role-badge.is-shared-bond {
+  background: rgba(236, 72, 153, 0.12);
+  color: #be185d;
+}
+
+.ambra-role-badge.is-promise {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.ambra-role-badge.is-boundary {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-role-badge.is-self {
+  color: #93c5fd;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-role-badge.is-shared-bond {
+  color: #f9a8d4;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-role-badge.is-promise {
+  color: #fcd34d;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-role-badge.is-boundary {
+  color: #fca5a5;
+}
+
+.ambra-pin-tag {
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.16);
+  font-size: 10.5px;
+}
+
+.ambra-memory-status,
+.ambra-horizon-pill {
+  padding: 2px 8px;
+  border-radius: var(--lg-capsule-radius);
+  font-size: 11px;
+  background: var(--lg-surface-subtle);
+  color: var(--lg-muted);
+}
+
+.ambra-memory-status.is-active {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+
+.ambra-memory-status.is-superseded {
+  background: rgba(168, 85, 247, 0.14);
+  color: #7e22ce;
+}
+
+.ambra-memory-status.is-forgotten {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-memory-status.is-active {
+  color: #86efac;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-memory-status.is-superseded {
+  color: #d8b4fe;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-memory-status.is-forgotten {
+  color: #fca5a5;
+}
+
+.ambra-memory-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ambra-memory-card-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--lg-ink);
+}
+
+.ambra-memory-card-content {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--lg-ink);
+  white-space: pre-wrap;
+}
+
+.ambra-actr-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-actr-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-actr-pill.is-evolution {
+  background: var(--lg-nudge-bg);
+  color: var(--lg-accent-ink);
+}
+
+.ambra-memory-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-memory-tag {
+  color: var(--lg-chip-ink);
+}
+
+.ambra-forget-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+}
+
+.ambra-forget-confirm-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #dc2626;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-forget-confirm-copy {
+  color: #fca5a5;
+}
+
+.ambra-forget-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* L2 Candidate Queue */
+.ambra-candidate-queue-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ambra-candidate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-candidate-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-candidate-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .ambra-candidate-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ambra-candidate-textarea {
+  width: 100%;
+  min-height: 74px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  color: var(--lg-ink);
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ambra-candidate-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Evolution Timeline */
+.ambra-evolution-modal {
+  max-width: 640px;
+}
+
+.ambra-evolution-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-evolution-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ambra-evolution-spine {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.ambra-evolution-spine::after {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: -14px;
+  width: 2px;
+  background: var(--lg-hairline);
+}
+
+.ambra-evolution-item:last-child .ambra-evolution-spine::after {
+  display: none;
+}
+
+.ambra-evolution-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  z-index: 1;
+}
+
+.ambra-evolution-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--lg-radius-inner);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-evolution-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.ambra-evolution-content {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lg-ink);
+}
+
+.ambra-evolution-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--lg-chip-purple-ink);
+}
+
+.ambra-evolution-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-evolution-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Mental Model Panel */
+.ambra-mental-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ambra-export-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-hairline);
+  font-size: 12.5px;
+  color: var(--lg-accent-ink);
+}
+
+.ambra-mental-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.ambra-mental-block-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-mental-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambra-mental-block-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.ambra-mental-block-text {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.ambra-mental-block-foot {
+  font-size: 11px;
+  color: var(--lg-muted);
+}
+
+.ambra-mental-markdown-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-mental-markdown {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+/* Legacy Import Modal */
+.ambra-import-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.28);
+}
+
+.ambra-import-receipt-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #15803d;
+  font-size: 13px;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-import-receipt-head {
+  color: #86efac;
+}
+
+.ambra-import-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+}

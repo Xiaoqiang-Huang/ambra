@@ -87,6 +87,15 @@ pub fn run() {
             commands::vault::vault_search_hybrid,
             commands::vault::vault_get_graph,
             commands::vault::editor_set_active_doc,
+            commands::vault::vault_import_legacy,
+            commands::memory::memory_list,
+            commands::memory::memory_list_candidates,
+            commands::memory::memory_promote_candidate,
+            commands::memory::memory_reject_candidate,
+            commands::memory::memory_forget,
+            commands::memory::memory_get_evolution_chain,
+            commands::memory::memory_get_mental_model,
+            commands::memory::memory_export_overview_md,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ambra application");

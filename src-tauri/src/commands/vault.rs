@@ -3,11 +3,12 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use ambra_core::dto::{
-    AttachmentReceipt, DocumentDetail, RenameReceipt, SearchHit, SearchMode, VaultGraphDto,
-    VaultIndexUpdatedPayload, VaultInfo, VaultNode, WriteReceipt,
+    AttachmentReceipt, DocumentDetail, ImportLegacyReceipt, RenameReceipt, SearchHit, SearchMode,
+    VaultGraphDto, VaultIndexUpdatedPayload, VaultInfo, VaultNode, WriteReceipt,
 };
 use ambra_core::{AiProviderKind, AmbraError};
 use ambra_db::vec::{current_embedding_dim, vector_table_exists, VEC_DOC_CHUNKS};
+use ambra_memory::import_legacy_vault;
 use ambra_vault::parse_document;
 use base64::Engine as _;
 use tauri::{AppHandle, Emitter, State};
@@ -121,6 +122,15 @@ pub async fn editor_set_active_doc(
     path: Option<String>,
 ) -> Result<(), AmbraError> {
     state.set_active_doc(path).await
+}
+
+#[tauri::command]
+pub async fn vault_import_legacy(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    source_path: String,
+) -> Result<ImportLegacyReceipt, AmbraError> {
+    state.vault_import_legacy(source_path, Some(&app)).await
 }
 
 impl AppState {
@@ -505,6 +515,70 @@ impl AppState {
                 Ok(())
             }
         }
+    }
+
+    pub async fn vault_import_legacy(
+        &self,
+        source_path: String,
+        app_handle: Option<&AppHandle>,
+    ) -> Result<ImportLegacyReceipt, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let config = self.get_config().await;
+
+        let selected_slot = if config.ai_slots.background.enabled
+            && config.ai_slots.background.provider != AiProviderKind::Disabled
+            && !config.ai_slots.background.model.trim().is_empty()
+        {
+            Some(("background", config.ai_slots.background))
+        } else if config.ai_slots.chat.enabled
+            && config.ai_slots.chat.provider != AiProviderKind::Disabled
+            && !config.ai_slots.chat.model.trim().is_empty()
+        {
+            Some(("chat", config.ai_slots.chat))
+        } else {
+            None
+        };
+
+        let slot_secret = selected_slot.as_ref().and_then(|(slot_name, _)| {
+            slot_secret_account(slot_name)
+                .ok()
+                .and_then(|acc| self.secret_store.get_secret(&acc).ok().flatten())
+        });
+
+        let ai_ctx = selected_slot
+            .as_ref()
+            .map(|(_, slot)| (self.ai_client.as_ref(), slot, slot_secret.as_deref()));
+
+        let receipt =
+            import_legacy_vault(Path::new(&source_path), &runtime.vault, &runtime.db, ai_ctx)
+                .await?;
+
+        if let Some(handle) = app_handle {
+            if receipt.imported_docs > 0 {
+                let changed_paths: Vec<String> = runtime
+                    .vault
+                    .list_markdown_paths()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|p| p.starts_with("Imported/"))
+                    .collect();
+                let _ = handle.emit(
+                    "vault:index-updated",
+                    VaultIndexUpdatedPayload {
+                        changed_paths,
+                        removed_paths: Vec::new(),
+                    },
+                );
+            }
+            self.emit_candidates_updated(&runtime.db, Some(handle))
+                .await;
+        }
+
+        if receipt.imported_docs > 0 {
+            self.spawn_background_embedding(&runtime.db);
+        }
+
+        Ok(receipt)
     }
 }
 

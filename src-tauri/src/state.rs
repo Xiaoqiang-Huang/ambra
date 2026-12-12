@@ -463,6 +463,29 @@ impl AppState {
         );
     }
 
+    pub async fn embed_pending_memories_now(&self, batch_size: usize) -> Result<usize, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let config = self.get_config().await;
+        let slot = &config.ai_slots.embedding;
+        if !slot.enabled
+            || slot.provider == AiProviderKind::Disabled
+            || slot.model.trim().is_empty()
+        {
+            return Ok(0);
+        }
+        let account = slot_secret_account("embedding")?;
+        let api_key = self.secret_store.get_secret(&account).ok().flatten();
+        ambra_memory::embed_pending_memories_batch(
+            &runtime.db,
+            self.ai_client.as_ref(),
+            slot,
+            api_key.as_deref(),
+            batch_size,
+            Some(config.budgets.daily_embedding_limit),
+        )
+        .await
+    }
+
     pub async fn health(&self) -> AppHealthDto {
         let guard = self.active_vault.read().await;
         AppHealthDto {
@@ -589,6 +612,22 @@ fn spawn_background_embedding_task(
 
             if db.vault().mark_chunks_embedded(items).await.is_err() {
                 break;
+            }
+        }
+
+        for _ in 0..MAX_EMBEDDING_BATCHES_PER_RUN {
+            match ambra_memory::embed_pending_memories_batch(
+                &db,
+                ai_client.as_ref(),
+                slot,
+                api_key.as_deref(),
+                EMBEDDING_BATCH_SIZE,
+                Some(config.budgets.daily_embedding_limit),
+            )
+            .await
+            {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
             }
         }
     });
@@ -1047,5 +1086,100 @@ mod tests {
         let offline_ollama = state.detect_local_ollama(None).await;
         assert!(!offline_ollama.running);
         assert!(offline_ollama.models.is_empty());
+    }
+
+    #[tokio::test]
+    async fn memory_commands_and_legacy_import_work_end_to_end_on_app_state() {
+        let tmp = tempdir().unwrap();
+        let (state, mock_ai, _) = test_state(tmp.path());
+        let vault_dir = tmp.path().join("MemoryVault");
+        let legacy_dir = tmp.path().join("LegacySource");
+        std::fs::create_dir_all(legacy_dir.join("Daily")).unwrap();
+        std::fs::write(
+            legacy_dir.join("Daily/2026-12-11.md"),
+            "# Daily\n- 永远不要把个人 API Key 写入明文配置文件\n- 计划探索向量检索与时间线联动？\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy_dir.join("Private.md"),
+            "---\nai_processing: false\n---\nPrivate secret diary\n",
+        )
+        .unwrap();
+
+        state
+            .open_vault_runtime(&vault_dir, true, None)
+            .await
+            .unwrap();
+
+        let import_receipt = state
+            .vault_import_legacy(legacy_dir.to_string_lossy().into_owned(), None)
+            .await
+            .unwrap();
+        assert_eq!(import_receipt.imported_docs, 1);
+        assert_eq!(import_receipt.skipped_count, 1);
+        assert!(import_receipt.extracted_candidates >= 2);
+
+        let pending = state
+            .memory_list_candidates(Some("pending".to_string()))
+            .await
+            .unwrap();
+        assert!(pending.len() >= 2);
+
+        let first_id = pending[0].id.clone();
+        let promoted = state
+            .memory_promote_candidate(first_id, None, None)
+            .await
+            .unwrap();
+
+        if pending.len() >= 2 {
+            state
+                .memory_reject_candidate(pending[1].id.clone(), None)
+                .await
+                .unwrap();
+        }
+
+        let listed = state.memory_list(None, None, None, None).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, promoted.id);
+
+        let chain = state
+            .memory_get_evolution_chain(promoted.id.clone())
+            .await
+            .unwrap();
+        assert_eq!(chain.len(), 1);
+
+        let model = state.memory_get_mental_model().await.unwrap();
+        assert_eq!(model.blocks.len(), 4);
+
+        let exported = state.memory_export_overview_md(None).await.unwrap();
+        assert!(vault_dir.join(&exported.exported_path).is_file());
+
+        // Enable embedding slot and test embed_pending_memories_now
+        state
+            .update_config_with_patch(serde_json::json!({
+                "aiSlots": {
+                    "embedding": {
+                        "provider": "ollama",
+                        "baseUrl": "http://127.0.0.1:11434",
+                        "model": "nomic-embed-text",
+                        "enabled": true
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+        let embedded_count = state.embed_pending_memories_now(16).await.unwrap();
+        assert_eq!(embedded_count, 1);
+        assert!(mock_ai.call_counts().embed_calls >= 1);
+
+        state.memory_forget(promoted.id.clone()).await.unwrap();
+        let after_forget = state.memory_list(None, None, None, None).await.unwrap();
+        assert!(after_forget.is_empty());
+
+        let taken = state.active_vault.write().await.take();
+        if let Some(mut rt) = taken {
+            rt.shutdown();
+            rt.db.flush().await.unwrap();
+        }
     }
 }
