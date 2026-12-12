@@ -19,6 +19,20 @@ async fn app_health(state: State<'_, AppState>) -> Result<AppHealthDto, AmbraErr
     Ok(state.health().await)
 }
 
+#[tauri::command]
+fn pet_set_desktop_window(app: tauri::AppHandle, open: bool) -> Result<bool, AmbraError> {
+    Ok(tray::set_desktop_pet_window_open(&app, open))
+}
+
+#[tauri::command]
+fn pet_is_desktop_window_open(app: tauri::AppHandle) -> Result<bool, AmbraError> {
+    let visible = app
+        .get_webview_window("desktop-pet")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    Ok(visible)
+}
+
 fn resolve_runtime_paths(app: &tauri::App) -> AppPaths {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -99,6 +113,8 @@ pub fn run() {
         .on_window_event(tray::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             app_health,
+            pet_set_desktop_window,
+            pet_is_desktop_window_open,
             commands::settings::settings_get,
             commands::settings::settings_update,
             commands::settings::ai_set_secret,

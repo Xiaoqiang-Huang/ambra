@@ -14,6 +14,7 @@ pub enum ThemeMode {
     #[default]
     Light,
     Dark,
+    Anime,
     System,
 }
 
