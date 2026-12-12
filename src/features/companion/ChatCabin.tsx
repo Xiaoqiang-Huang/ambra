@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileText,
   Plus,
@@ -11,6 +11,7 @@ import {
 import type { ChatSendMode } from "../../lib/types";
 import { useCompanionStore } from "../../stores/companionStore";
 import { pathStem, useEditorStore } from "../../stores/editorStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useVaultStore } from "../../stores/vaultStore";
 import { BubbleStream } from "./BubbleStream";
 import { ModeSwitcher } from "./ModeSwitcher";
@@ -52,10 +53,43 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
 
   const activeDocPath = useEditorStore((s) => s.activeTabPath);
   const vaultId = useVaultStore((s) => s.vaultInfo?.vaultId ?? null);
+  const inputDebounceMs = useSettingsStore(
+    (s) => s.config?.companion.inputDebounceMs ?? 0,
+  );
 
   const [sendMode, setSendMode] = useState<ChatSendMode>("auto");
   const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [draft, setDraft] = useState("");
+  const [bufferedInputs, setBufferedInputs] = useState<string[]>([]);
+  const bufferRef = useRef<string[]>([]);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSendMetaRef = useRef<{
+    mode: ChatSendMode;
+    contextDoc?: string;
+  }>({ mode: "auto" });
+
+  const flushBufferedInputs = useCallback(async () => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const items = bufferRef.current;
+    if (items.length === 0) return;
+    bufferRef.current = [];
+    setBufferedInputs([]);
+    const merged = items.join("\n");
+    const { mode, contextDoc } = pendingSendMetaRef.current;
+    await sendMessage(merged, mode, contextDoc);
+  }, [sendMessage]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!autoInit) return;
@@ -101,7 +135,29 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
     setDraft("");
     const contextDoc =
       includeActiveDoc && activeDocPath ? activeDocPath : undefined;
-    await sendMessage(trimmed, sendMode, contextDoc);
+
+    // Interrupting an active bubble dispatch or disabled debounce sends immediately.
+    if (inputDebounceMs <= 0 || Boolean(dispatchingQueue)) {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      const combined = [...bufferRef.current, trimmed].join("\n");
+      bufferRef.current = [];
+      setBufferedInputs([]);
+      await sendMessage(combined, sendMode, contextDoc);
+      return;
+    }
+
+    bufferRef.current = [...bufferRef.current, trimmed];
+    pendingSendMetaRef.current = { mode: sendMode, contextDoc };
+    setBufferedInputs([...bufferRef.current]);
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      void flushBufferedInputs();
+    }, inputDebounceMs);
   };
 
   const handleCreateSession = async () => {
@@ -196,6 +252,24 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
 
       {/* Composer */}
       <div className="ambra-chat-composer" data-testid="chat-composer">
+        {bufferedInputs.length > 0 && (
+          <div
+            className="ambra-composer-debounce-bar"
+            data-testid="input-debounce-bar"
+          >
+            <span>
+              已暂存 {bufferedInputs.length} 条短句，将在{" "}
+              {(inputDebounceMs / 1000).toFixed(1)}s 后合并发送
+            </span>
+            <button
+              type="button"
+              className="ambra-composer-chip"
+              onClick={() => void flushBufferedInputs()}
+            >
+              立即发送
+            </button>
+          </div>
+        )}
         <div className="ambra-composer-controls">
           <div
             className="ambra-composer-mode-toggle"
