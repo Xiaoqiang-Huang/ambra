@@ -1,0 +1,250 @@
+/* ==========================================================================
+   Ambra Atomic UI Components (Luminous Glass Primitives)
+   ========================================================================== */
+
+.ambra-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--lg-capsule-radius, 9999px);
+  font-weight: 600;
+  border: 1px solid transparent;
+  transition:
+    background-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
+    border-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
+    color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
+    transform 120ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ambra-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ambra-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.ambra-btn--sm {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.ambra-btn--md {
+  height: 34px;
+  padding: 0 15px;
+  font-size: 13px;
+}
+
+.ambra-btn--primary {
+  background: var(--lg-accent, #1a73e8);
+  color: #ffffff;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-btn--primary {
+  color: #081224;
+}
+
+.ambra-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.ambra-btn--ghost {
+  background: var(--lg-surface-subtle, rgba(15, 23, 42, 0.04));
+  color: var(--lg-ink, #111827);
+  border-color: var(--lg-hairline, rgba(15, 23, 42, 0.08));
+}
+
+.ambra-btn--ghost:hover:not(:disabled) {
+  background: var(--lg-surface-hover, rgba(15, 23, 42, 0.08));
+}
+
+.ambra-btn--danger {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-btn--danger {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.ambra-btn--danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+/* GlassCard */
+.ambra-glass-card {
+  position: relative;
+  border-radius: var(--lg-radius-inner, 12px);
+  background: var(--lg-wing-bg, rgba(248, 250, 255, 0.78));
+  backdrop-filter: var(--lg-wing-blur, blur(18px) saturate(155%));
+  -webkit-backdrop-filter: var(--lg-wing-blur, blur(18px) saturate(155%));
+  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.065));
+  color: var(--lg-ink, #111827);
+}
+
+.ambra-glass-card--elevated {
+  background: var(--lg-paper, #ffffff);
+  box-shadow: var(--lg-shadow-paper);
+}
+
+.ambra-glass-card--pad-sm {
+  padding: 10px 12px;
+}
+
+.ambra-glass-card--pad-md {
+  padding: 16px 18px;
+}
+
+.ambra-glass-card--pad-lg {
+  padding: 24px 28px;
+}
+
+.ambra-glass-card--interactive {
+  transition:
+    transform 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1)),
+    background-color 160ms var(--lg-motion-curve, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.ambra-glass-card--interactive:hover {
+  background: var(--lg-surface-hover, rgba(15, 23, 42, 0.055));
+}
+
+/* Modal */
+.ambra-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.ambra-modal-dialog {
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--lg-radius-outer, 16px);
+  background: var(--lg-paper, #ffffff);
+  color: var(--lg-ink, #111827);
+  box-shadow: var(--lg-shadow-capsule);
+  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.08));
+  overflow: hidden;
+}
+
+.ambra-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.065));
+}
+
+.ambra-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--lg-ink, #111827);
+}
+
+.ambra-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.ambra-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.065));
+}
+
+/* StatusDot */
+.ambra-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--lg-muted, #5f6b7d);
+}
+
+.ambra-status-dot--md {
+  width: 9px;
+  height: 9px;
+}
+
+/* Toast */
+.ambra-toast-container {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+  pointer-events: none;
+}
+
+.ambra-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: var(--lg-radius-inner, 12px);
+  background: var(--lg-paper, #ffffff);
+  color: var(--lg-ink, #111827);
+  box-shadow: var(--lg-shadow-capsule);
+  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.08));
+  font-size: 13px;
+}
+
+.ambra-toast--success {
+  border-left: 3px solid #22c55e;
+}
+
+.ambra-toast--error {
+  border-left: 3px solid #ef4444;
+}
+
+.ambra-toast--warning {
+  border-left: 3px solid #f59e0b;
+}
+
+.ambra-toast--info {
+  border-left: 3px solid var(--lg-accent, #1a73e8);
+}
+
+.ambra-toast-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ambra-toast-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.ambra-toast-message {
+  color: var(--lg-muted, #5f6b7d);
+  font-size: 12.5px;
+  word-break: break-word;
+}

@@ -1,0 +1,152 @@
+import { autocompletion } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import { searchKeymap } from "@codemirror/search";
+import { type Compartment, type Extension } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
+import type { EditorViewMode } from "../stores/editorStore";
+import { frontmatterFoldExtension } from "./frontmatterFoldExtension";
+import {
+  createImagePasteHandler,
+  type SaveAttachmentFn,
+} from "./imagePasteHandler";
+import { livePreviewPlugin } from "./livePreviewPlugin";
+import {
+  createWikilinkCompletionSource,
+  createWikilinkExtension,
+} from "./wikilinkExtension";
+import { taskCheckboxExtension } from "./taskCheckboxExtension";
+
+const ambraHighlightStyle = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: "700" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.monospace, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+  { tag: tags.link, color: "var(--lg-accent, #1a73e8)" },
+  { tag: tags.meta, color: "var(--lg-muted, #5f6b7d)" },
+]);
+
+export function createAmbraTheme(theme: "light" | "dark"): Extension {
+  return EditorView.theme(
+    {
+      "&": {
+        backgroundColor: "transparent",
+        color: "var(--lg-ink, #111827)",
+      },
+      ".cm-content": {
+        caretColor: "var(--lg-accent, #1a73e8)",
+      },
+      "&.cm-focused .cm-cursor": {
+        borderLeftColor: "var(--lg-accent, #1a73e8)",
+      },
+      "&.cm-focused .cm-selectionBackground, ::selection": {
+        backgroundColor:
+          theme === "dark"
+            ? "rgba(96, 165, 250, 0.24)"
+            : "rgba(26, 115, 232, 0.16)",
+      },
+      ".cm-gutters": {
+        backgroundColor: "transparent",
+        color: "var(--lg-muted, #5f6b7d)",
+        border: "none",
+      },
+    },
+    { dark: theme === "dark" },
+  );
+}
+
+export interface EditorCompartments {
+  mode: Compartment;
+  theme: Compartment;
+  readOnly: Compartment;
+}
+
+export interface CreateEditorExtensionsOptions {
+  viewMode: Exclude<EditorViewMode, "reading">;
+  theme: "light" | "dark";
+  getAllNotePaths: () => string[];
+  onOpenWikilink?: (target: string) => void;
+  getSaveAttachment?: () => SaveAttachmentFn | undefined;
+  onSaveShortcut?: () => void;
+  readOnly?: boolean;
+  compartments?: EditorCompartments;
+}
+
+export function createModeExtensions(
+  options: Pick<
+    CreateEditorExtensionsOptions,
+    "viewMode" | "getAllNotePaths" | "onOpenWikilink"
+  >,
+): Extension {
+  const isLivePreview = options.viewMode === "live-preview";
+  const baseWikilink = createWikilinkExtension({
+    getAllNotePaths: options.getAllNotePaths,
+    onOpenWikilink: options.onOpenWikilink,
+    livePreview: isLivePreview,
+  });
+
+  if (isLivePreview) {
+    return [
+      livePreviewPlugin,
+      frontmatterFoldExtension,
+      taskCheckboxExtension,
+      baseWikilink,
+    ];
+  }
+
+  return [baseWikilink];
+}
+
+export function createEditorExtensions(
+  options: CreateEditorExtensionsOptions,
+): Extension[] {
+  const themeExt = createAmbraTheme(options.theme);
+  const modeExt = createModeExtensions(options);
+  const editableExt = EditorView.editable.of(!options.readOnly);
+
+  const extensions: Extension[] = [
+    history(),
+    EditorView.lineWrapping,
+    markdown({
+      base: markdownLanguage,
+      codeLanguages: languages,
+    }),
+    syntaxHighlighting(ambraHighlightStyle),
+    options.compartments
+      ? options.compartments.theme.of(themeExt)
+      : themeExt,
+    autocompletion({
+      override: [createWikilinkCompletionSource(options.getAllNotePaths)],
+      activateOnTyping: true,
+    }),
+    keymap.of([
+      {
+        key: "Mod-s",
+        preventDefault: true,
+        run: () => {
+          options.onSaveShortcut?.();
+          return true;
+        },
+      },
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...searchKeymap,
+      indentWithTab,
+    ]),
+    options.compartments
+      ? options.compartments.mode.of(modeExt)
+      : modeExt,
+    options.compartments
+      ? options.compartments.readOnly.of(editableExt)
+      : editableExt,
+  ];
+
+  if (options.getSaveAttachment) {
+    extensions.push(createImagePasteHandler(options.getSaveAttachment));
+  }
+
+  return extensions;
+}

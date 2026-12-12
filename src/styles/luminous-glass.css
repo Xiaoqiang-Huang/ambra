@@ -285,7 +285,17 @@ body,
   flex-direction: column;
   gap: 3px;
   width: 100%;
+  flex: 0 0 auto;
+}
+
+.ambra-left-tree-host {
   flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--lg-hairline);
+  scrollbar-width: thin;
 }
 
 .ambra-nav-item {
@@ -443,6 +453,24 @@ body,
   font-size: 12.5px;
   font-weight: 550;
   color: var(--lg-muted);
+}
+
+.ambra-topbar-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  color: var(--lg-muted);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.ambra-topbar-shortcut:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
 }
 
 .ambra-center-scroll {
@@ -761,4 +789,883 @@ body,
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ==========================================================================
+   Shared Form Inputs & Feedback Primitives
+   ========================================================================== */
+.ambra-input {
+  width: 100%;
+  height: 34px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  color: var(--lg-ink);
+  font-size: 13px;
+}
+
+.ambra-input--sm {
+  height: 30px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+
+.ambra-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ambra-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lg-muted);
+}
+
+.ambra-field-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ambra-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.ambra-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+  cursor: pointer;
+}
+
+.ambra-inline-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: #dc2626;
+  font-size: 12.5px;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-inline-error {
+  color: #fca5a5;
+}
+
+.ambra-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-modal-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   File Tree (Left Wing)
+   ========================================================================== */
+.ambra-file-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.ambra-file-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.ambra-file-tree-title {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--lg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ambra-file-tree-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ambra-tree-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--lg-surface-subtle);
+}
+
+.ambra-tree-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ambra-file-tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ambra-tree-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-tree-row-wrap {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+}
+
+.ambra-tree-row-wrap:hover,
+.ambra-tree-row-wrap.is-active {
+  background: var(--lg-surface-subtle);
+}
+
+.ambra-tree-row-wrap.is-active {
+  background: var(--lg-accent-soft);
+}
+
+.ambra-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+  text-align: left;
+}
+
+.ambra-tree-row:hover {
+  color: var(--lg-ink);
+}
+
+.ambra-tree-row.is-active {
+  color: var(--lg-accent-ink);
+  font-weight: 600;
+}
+
+.ambra-tree-icon {
+  flex-shrink: 0;
+}
+
+.ambra-tree-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ambra-tree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  opacity: 0;
+  transition: opacity 140ms var(--lg-motion-curve);
+}
+
+.ambra-tree-row-wrap:hover .ambra-tree-actions,
+.ambra-tree-row-wrap:focus-within .ambra-tree-actions {
+  opacity: 1;
+}
+
+.ambra-tree-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--lg-muted);
+}
+
+.ambra-tree-action-btn:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
+}
+
+.ambra-tree-action-btn.is-danger:hover {
+  color: #dc2626;
+}
+
+/* ==========================================================================
+   Quick Switcher & Global Search
+   ========================================================================== */
+.ambra-quick-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-search-input-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+}
+
+.ambra-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--lg-muted);
+  pointer-events: none;
+}
+
+.ambra-search-input-wrap .ambra-input {
+  padding-left: 34px;
+}
+
+.ambra-switcher-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ambra-switcher-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--lg-ink);
+  text-align: left;
+}
+
+.ambra-switcher-item:hover,
+.ambra-switcher-item.is-selected {
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+}
+
+.ambra-switcher-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ambra-search-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ambra-mode-pill {
+  padding: 5px 12px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-size: 12.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-mode-pill.is-active {
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+  font-weight: 600;
+}
+
+.ambra-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-search-hit-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.ambra-search-hit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambra-search-hit-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.ambra-search-hit-meta {
+  display: flex;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-search-hit-snippet {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--lg-ink);
+}
+
+.ambra-search-mark {
+  background: rgba(250, 204, 21, 0.36);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* ==========================================================================
+   Vault Workbench (Multi-tab CM6 + Collapsible Inspector)
+   ========================================================================== */
+.ambra-vault-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.ambra-workbench-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--lg-radius-inner);
+  background: var(--lg-wing-bg);
+  border: 1px solid var(--lg-hairline);
+  flex-wrap: wrap;
+}
+
+.ambra-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.ambra-doc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 9px;
+  background: var(--lg-surface-subtle);
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+  max-width: 180px;
+}
+
+.ambra-doc-tab.is-active {
+  background: var(--lg-paper);
+  border-color: var(--lg-hairline);
+  color: var(--lg-ink);
+  font-weight: 600;
+}
+
+.ambra-doc-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ambra-doc-tab-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ambra-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lg-accent);
+  flex-shrink: 0;
+}
+
+.ambra-doc-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--lg-muted);
+}
+
+.ambra-doc-tab-close:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
+}
+
+.ambra-workbench-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ambra-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--lg-capsule-radius);
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-segmented-btn.is-active {
+  background: var(--lg-paper);
+  color: var(--lg-ink);
+  font-weight: 600;
+}
+
+.ambra-workbench-body {
+  display: flex;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ambra-workbench-editor-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ambra-workbench-inspector {
+  width: 248px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--lg-radius-outer);
+  background: var(--lg-wing-bg);
+  border: 1px solid var(--lg-hairline);
+  overflow-y: auto;
+}
+
+.ambra-inspector-jump-hint {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+  font-size: 12px;
+}
+
+.ambra-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-inspector-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ambra-inspector-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--lg-muted);
+}
+
+.ambra-inspector-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-outline-list,
+.ambra-inspector-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ambra-outline-item,
+.ambra-inspector-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--lg-ink);
+  text-align: left;
+}
+
+.ambra-inspector-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.ambra-outline-item:hover,
+.ambra-inspector-item:hover {
+  background: var(--lg-surface-hover);
+}
+
+.ambra-outline-line,
+.ambra-inspector-item-sub {
+  font-size: 11px;
+  color: var(--lg-muted);
+}
+
+.ambra-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ==========================================================================
+   Graph View
+   ========================================================================== */
+.ambra-graph-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ambra-graph-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.ambra-graph-canvas-card {
+  overflow: hidden;
+}
+
+.ambra-graph-svg {
+  width: 100%;
+  height: auto;
+  min-height: 360px;
+  display: block;
+}
+
+.ambra-graph-edge {
+  stroke: var(--lg-muted);
+  stroke-opacity: 0.35;
+  stroke-width: 1.5;
+}
+
+.ambra-graph-edge.is-unresolved {
+  stroke-dasharray: 4 4;
+}
+
+.ambra-graph-edge.is-highlighted {
+  stroke: var(--lg-accent);
+  stroke-opacity: 0.95;
+  stroke-width: 2.2;
+}
+
+.ambra-graph-edge.is-dimmed,
+.ambra-graph-node.is-dimmed {
+  opacity: 0.25;
+}
+
+.ambra-graph-node {
+  cursor: pointer;
+}
+
+.ambra-graph-node circle {
+  fill: var(--lg-accent);
+  stroke: var(--lg-paper);
+  stroke-width: 2;
+}
+
+.ambra-graph-node.is-active circle {
+  fill: #6d28d9;
+}
+
+.ambra-graph-node text {
+  font-size: 11px;
+  fill: var(--lg-ink);
+}
+
+.ambra-graph-empty {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--lg-muted);
+}
+
+.ambra-graph-hover-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+}
+
+/* ==========================================================================
+   Onboarding Wizard & Settings Model Slots
+   ========================================================================== */
+.ambra-onboarding-shell {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.ambra-onboarding-card {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ambra-onboarding-steps {
+  display: flex;
+  gap: 8px;
+}
+
+.ambra-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--lg-surface-subtle);
+  color: var(--lg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ambra-step-dot.is-current {
+  background: var(--lg-accent);
+  color: #ffffff;
+}
+
+.ambra-step-dot.is-done {
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+}
+
+.ambra-onboarding-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ambra-choice-grid.is-three {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+
+.ambra-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--lg-radius-inner);
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  text-align: left;
+}
+
+.ambra-choice-card p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-choice-card.is-selected {
+  background: var(--lg-accent-soft);
+  border-color: var(--lg-accent);
+}
+
+.ambra-privacy-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--lg-radius-inner);
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-hairline);
+  font-size: 12.5px;
+}
+
+.ambra-privacy-notice p {
+  margin: 4px 0 0;
+  color: var(--lg-muted);
+}
+
+.ambra-onboarding-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ambra-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-section-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ambra-section-title,
+.ambra-slot-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ambra-slot-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-slots-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-slot-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ambra-secret-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambra-secret-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--lg-muted);
+}
+
+.ambra-secret-badge.is-configured {
+  color: #16a34a;
+}
+
+.ambra-slot-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ambra-test-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.ambra-test-result.is-ok {
+  color: #16a34a;
+}
+
+.ambra-test-result.is-fail {
+  color: #dc2626;
+}
+
+.ambra-ollama-model-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
