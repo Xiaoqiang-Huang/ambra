@@ -330,6 +330,60 @@ impl MemoryRepo {
             })
             .await
     }
+
+    pub async fn list_scenes(
+        &self,
+        dimension: Option<PersonaDimension>,
+    ) -> Result<Vec<MemorySceneRecord>, AmbraError> {
+        self.db
+            .read(move |conn| {
+                let mut sql = String::from(
+                    "SELECT id, title, summary, dimension, member_count, updated_at
+                     FROM memory_scenes",
+                );
+                let mut params_vec: Vec<String> = Vec::new();
+                if let Some(dim) = dimension {
+                    sql.push_str(" WHERE dimension = ?1");
+                    params_vec.push(dimension_to_str(dim).to_string());
+                }
+                sql.push_str(" ORDER BY updated_at DESC, id ASC");
+
+                let mut stmt = conn.prepare(&sql).map_err(|e| {
+                    AmbraError::Database(format!("Failed preparing list_scenes: {e}"))
+                })?;
+                let rows = if let Some(dim_str) = params_vec.first() {
+                    stmt.query_map(params![dim_str], map_scene_row)
+                } else {
+                    stmt.query_map([], map_scene_row)
+                }
+                .map_err(|e| AmbraError::Database(format!("Failed querying list_scenes: {e}")))?;
+
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r.map_err(|e| {
+                        AmbraError::Database(format!("Failed reading memory_scene row: {e}"))
+                    })?);
+                }
+                Ok(out)
+            })
+            .await
+    }
+}
+
+fn map_scene_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MemorySceneRecord> {
+    let dim_s: String = r.get(3)?;
+    let dim = str_to_dimension(&dim_s).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    let count: i64 = r.get(4)?;
+    Ok(MemorySceneRecord {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        summary: r.get(2)?,
+        dimension: dim,
+        member_count: count.max(0) as usize,
+        updated_at: r.get(5)?,
+    })
 }
 
 pub fn insert_memory_tx(

@@ -36,6 +36,7 @@ import {
   useCompanionStore,
 } from "../../stores/companionStore";
 import { useEditorStore } from "../../stores/editorStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import {
   BubbleStream,
   ChatCabin,
@@ -812,5 +813,55 @@ describe("Companion M3 UI components", () => {
     });
     expect(useCompanionStore.getState().dispatchingQueue).toBeNull();
     expect(useCompanionStore.getState().messagesBySession.s2).toHaveLength(2);
+  });
+
+  it("debounces and merges rapid short inputs when inputDebounceMs > 0", async () => {
+    useSettingsStore.setState({
+      config: {
+        companion: {
+          relationMode: "companion",
+          inputDebounceMs: 60,
+          quietHoursStart: "23:30",
+          quietHoursEnd: "08:00",
+          proactiveCooldownMinutes: 240,
+          proactiveDailyLimit: 2,
+          proactiveNotificationsEnabled: true,
+          nightRuminationHour: 23,
+        },
+      } as never,
+    });
+    useCompanionStore.setState({
+      sessions: [makeSession("s_deb")],
+      activeSessionId: "s_deb",
+      messagesBySession: { s_deb: [] },
+      companionState: makeState(),
+    });
+    mockInvoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "chat_send_message") return { turnId: "t_deb_1" };
+      return null;
+    });
+
+    render(<ChatCabin autoInit={false} />);
+    const textarea = screen.getByLabelText("向 Ambra 发送消息");
+
+    fireEvent.change(textarea, { target: { value: "刚开完会" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    expect(screen.getByTestId("input-debounce-bar")).toBeInTheDocument();
+
+    fireEvent.change(textarea, { target: { value: "今天有点累" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("chat_send_message", {
+        sessionId: "s_deb",
+        text: "刚开完会\n今天有点累",
+        mode: "auto",
+      });
+    });
+    const sendCalls = mockInvoke.mock.calls.filter(
+      ([c]) => c === "chat_send_message",
+    );
+    expect(sendCalls).toHaveLength(1);
+    useSettingsStore.getState().reset();
   });
 });

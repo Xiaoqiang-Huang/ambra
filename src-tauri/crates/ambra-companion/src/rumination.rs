@@ -10,6 +10,159 @@ use serde::{Deserialize, Serialize};
 
 const MENTAL_MODEL_DIGEST_SLOT: &str = "mental_model_digest";
 const DEFAULT_DIGEST_MAX_CHARS: usize = 1500;
+pub const IDLE_CONSOLIDATION_MINUTES: i64 = 10;
+const LAST_IDLE_CONSOLIDATION_KEY: &str = "last_idle_consolidation_at";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IdleConsolidationOutcome {
+    pub ran: bool,
+    pub candidates_created: usize,
+    pub reason: String,
+}
+
+pub struct IdleConsolidationEngine;
+
+impl IdleConsolidationEngine {
+    pub async fn run_if_due(
+        db: &DbHandle,
+        config: &AppConfig,
+        ai_client: &dyn AiClient,
+        background_api_key: Option<&str>,
+        chat_api_key: Option<&str>,
+        embedding_api_key: Option<&str>,
+    ) -> Result<IdleConsolidationOutcome, AmbraError> {
+        Self::run_at(
+            db,
+            config,
+            ai_client,
+            background_api_key,
+            chat_api_key,
+            embedding_api_key,
+            Utc::now(),
+        )
+        .await
+    }
+
+    pub async fn run_at(
+        db: &DbHandle,
+        config: &AppConfig,
+        ai_client: &dyn AiClient,
+        background_api_key: Option<&str>,
+        chat_api_key: Option<&str>,
+        embedding_api_key: Option<&str>,
+        now_utc: DateTime<Utc>,
+    ) -> Result<IdleConsolidationOutcome, AmbraError> {
+        let state = db.companion().get_state().await?;
+        let Some(last_interaction_raw) = state.last_user_interaction_at.as_deref() else {
+            return Ok(IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: "no_interaction".to_string(),
+            });
+        };
+        let Ok(last_interaction) = DateTime::parse_from_rfc3339(last_interaction_raw) else {
+            return Ok(IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: "invalid_timestamp".to_string(),
+            });
+        };
+        let idle_secs = (now_utc - last_interaction.with_timezone(&Utc)).num_seconds();
+        if idle_secs < IDLE_CONSOLIDATION_MINUTES * 60 {
+            return Ok(IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: "active_dialogue".to_string(),
+            });
+        }
+
+        let last_consolidated = db.get_meta(LAST_IDLE_CONSOLIDATION_KEY).await?;
+        if last_consolidated.as_deref() == Some(last_interaction_raw) {
+            return Ok(IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: "already_consolidated".to_string(),
+            });
+        }
+
+        let since = last_consolidated.unwrap_or_default();
+        let snippets = collect_chats_since(db, &since).await?;
+        if snippets.is_empty() {
+            db.set_meta(LAST_IDLE_CONSOLIDATION_KEY, last_interaction_raw)
+                .await?;
+            return Ok(IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: "no_new_messages".to_string(),
+            });
+        }
+
+        let corpus = format_rumination_corpus(&[], &snippets, &[]);
+        let extraction_ai = select_extraction_slot(config, background_api_key, chat_api_key)
+            .map(|(slot, key)| (ai_client, slot, key));
+        let embedding_ai = if slot_is_usable(&config.ai_slots.embedding) {
+            Some((ai_client, &config.ai_slots.embedding, embedding_api_key))
+        } else {
+            None
+        };
+
+        let pipeline = ConsolidationPipeline::new(db.clone());
+        let outcome = pipeline
+            .consolidate(
+                ConsolidationInput {
+                    text: corpus,
+                    source_ref: format!("idle-dialogue:{}", now_utc.format("%Y-%m-%d")),
+                    allow_auto_promote: false,
+                },
+                extraction_ai,
+                embedding_ai,
+            )
+            .await?;
+
+        db.set_meta(LAST_IDLE_CONSOLIDATION_KEY, last_interaction_raw)
+            .await?;
+        Ok(IdleConsolidationOutcome {
+            ran: true,
+            candidates_created: outcome.staged_candidates.len(),
+            reason: "completed".to_string(),
+        })
+    }
+}
+
+async fn collect_chats_since(db: &DbHandle, since: &str) -> Result<Vec<ChatSnippet>, AmbraError> {
+    let since_owned = since.to_string();
+    db.read(move |conn| {
+        let mut stmt = conn
+            .prepare(
+                "SELECT role, bubbles_json
+                 FROM chat_messages
+                 WHERE origin != 'proactive'
+                   AND (?1 = '' OR created_at > ?1)
+                 ORDER BY created_at ASC, rowid ASC
+                 LIMIT 30",
+            )
+            .map_err(|e| AmbraError::Database(format!("Failed preparing idle chat query: {e}")))?;
+        let rows = stmt
+            .query_map([&since_owned], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| AmbraError::Database(format!("Failed querying idle chats: {e}")))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (role, bubbles_json) =
+                row.map_err(|e| AmbraError::Database(format!("Failed reading idle chat: {e}")))?;
+            let bubbles: Vec<String> = serde_json::from_str(&bubbles_json).unwrap_or_default();
+            let text = bubbles.join(" ").trim().to_string();
+            if !text.is_empty() {
+                out.push(ChatSnippet { role, text });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -676,5 +829,88 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(budget_after_second.calls_used, 1);
+    }
+
+    #[tokio::test]
+    async fn idle_consolidation_triggers_after_10_minutes_and_is_idempotent() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let mock_ai = MockAiClient::new();
+        let cfg = AppConfig::default();
+
+        let sess = db
+            .companion()
+            .create_session("Idle Test".to_string(), ChatSessionMode::Companion)
+            .await
+            .unwrap();
+        db.companion()
+            .append_message(NewChatMessage {
+                id: None,
+                session_id: sess.id,
+                role: "user".to_string(),
+                bubbles: vec!["我永远不要在深夜做重大决定，容易冲动后悔。".to_string()],
+                inner_thought: None,
+                citations: vec![],
+                origin: MessageOrigin::Dialogue,
+            })
+            .await
+            .unwrap();
+
+        let interaction_at = Utc::now();
+        db.companion()
+            .update_state(ambra_db::repos::companion_repo::CompanionStateUpdate {
+                mood_valence: Some(0.2),
+                mood_arousal: Some(0.3),
+                mood_label: Some("calm".to_string()),
+                mood_reason: Some("chat".to_string()),
+                last_user_interaction_at: Some(interaction_at.to_rfc3339()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        // Only 5 minutes idle -> skipped
+        let early = IdleConsolidationEngine::run_at(
+            &db,
+            &cfg,
+            &mock_ai,
+            None,
+            None,
+            None,
+            interaction_at + chrono::Duration::minutes(5),
+        )
+        .await
+        .unwrap();
+        assert!(!early.ran);
+        assert_eq!(early.reason, "active_dialogue");
+
+        // 11 minutes idle -> consolidates new dialogue into L2 candidate
+        let due = IdleConsolidationEngine::run_at(
+            &db,
+            &cfg,
+            &mock_ai,
+            None,
+            None,
+            None,
+            interaction_at + chrono::Duration::minutes(11),
+        )
+        .await
+        .unwrap();
+        assert!(due.ran);
+        assert!(due.candidates_created >= 1);
+
+        // Second tick with no newer interaction -> idempotent skip
+        let repeat = IdleConsolidationEngine::run_at(
+            &db,
+            &cfg,
+            &mock_ai,
+            None,
+            None,
+            None,
+            interaction_at + chrono::Duration::minutes(25),
+        )
+        .await
+        .unwrap();
+        assert!(!repeat.ran);
+        assert_eq!(repeat.reason, "already_consolidated");
     }
 }

@@ -5,9 +5,10 @@ use ambra_core::dto::{
     CandidateEdits, MemoryCandidateDto, MemoryHorizon, MemoryRole, MemoryStatus, PersonaDimension,
     PersonaMemoryDto,
 };
-use ambra_core::{AiSlotConfig, AmbraError};
-use ambra_db::repos::memory_repo::{NewMemoryCandidate, NewPersonaMemory};
+use ambra_core::{new_prefixed_id, AiSlotConfig, AmbraError};
+use ambra_db::repos::memory_repo::{MemorySceneRecord, NewMemoryCandidate, NewPersonaMemory};
 use ambra_db::DbHandle;
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -310,6 +311,14 @@ impl ConsolidationPipeline {
                     .evolution_reason
                     .clone()
                     .unwrap_or_else(|| "Superseded by newer observation".to_string());
+                let scene_id = self
+                    .assign_or_create_scene(
+                        fact.dimension,
+                        &title_trimmed,
+                        content_trimmed,
+                        top_mem.scene_id.as_deref(),
+                    )
+                    .await?;
                 let superseded = self
                     .db
                     .memory()
@@ -328,7 +337,7 @@ impl ConsolidationPipeline {
                             valid_at: None,
                             evolution_prev_id: None,
                             evolution_reason: None,
-                            scene_id: None,
+                            scene_id,
                             source_refs: non_empty_source_vec(&input.source_ref),
                             tags: fact.tags,
                             fingerprint: fp,
@@ -356,7 +365,10 @@ impl ConsolidationPipeline {
                 .await;
         }
 
-        // ADD new active memory
+        // ADD new active memory with MemScene thematic clustering
+        let scene_id = self
+            .assign_or_create_scene(fact.dimension, &title_trimmed, content_trimmed, None)
+            .await?;
         let added = self
             .db
             .memory()
@@ -373,7 +385,7 @@ impl ConsolidationPipeline {
                 valid_at: None,
                 evolution_prev_id: None,
                 evolution_reason: None,
-                scene_id: None,
+                scene_id,
                 source_refs: non_empty_source_vec(&input.source_ref),
                 tags: fact.tags,
                 fingerprint: fp,
@@ -381,6 +393,60 @@ impl ConsolidationPipeline {
             .await?;
         outcome.added.push(added);
         Ok(())
+    }
+
+    async fn assign_or_create_scene(
+        &self,
+        dimension: PersonaDimension,
+        title: &str,
+        content: &str,
+        preferred_scene_id: Option<&str>,
+    ) -> Result<Option<String>, AmbraError> {
+        let existing_scenes = self.db.memory().list_scenes(Some(dimension)).await?;
+        let now = Utc::now().to_rfc3339();
+        let combined = format!("{title} {content}");
+
+        if let Some(pref_id) = preferred_scene_id {
+            if let Some(mut scene) = existing_scenes.iter().find(|s| s.id == pref_id).cloned() {
+                scene.member_count = scene.member_count.saturating_add(1);
+                scene.updated_at = now;
+                let id = scene.id.clone();
+                self.db.memory().upsert_scene(scene).await?;
+                return Ok(Some(id));
+            }
+        }
+
+        let mut best: Option<(MemorySceneRecord, f64)> = None;
+        for scene in existing_scenes {
+            let scene_text = format!("{} {}", scene.title, scene.summary);
+            let sim = lexical_similarity(&combined, &scene_text);
+            if sim >= 0.35 && best.as_ref().is_none_or(|(_, best_sim)| sim > *best_sim) {
+                best = Some((scene, sim));
+            }
+        }
+
+        if let Some((mut matched, _)) = best {
+            matched.member_count = matched.member_count.saturating_add(1);
+            matched.updated_at = now;
+            let id = matched.id.clone();
+            self.db.memory().upsert_scene(matched).await?;
+            return Ok(Some(id));
+        }
+
+        let new_id = new_prefixed_id("scene");
+        let summary: String = content.chars().take(160).collect();
+        self.db
+            .memory()
+            .upsert_scene(MemorySceneRecord {
+                id: new_id.clone(),
+                title: title.to_string(),
+                summary,
+                dimension,
+                member_count: 1,
+                updated_at: now,
+            })
+            .await?;
+        Ok(Some(new_id))
     }
 
     #[allow(clippy::too_many_arguments)]
