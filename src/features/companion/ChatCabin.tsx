@@ -20,9 +20,13 @@ import { RoundtablePanel } from "./RoundtablePanel";
 
 export interface ChatCabinProps {
   autoInit?: boolean;
+  onNavigateToEditor?: (docPath: string) => void;
 }
 
-export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
+export const ChatCabin: React.FC<ChatCabinProps> = ({
+  autoInit = true,
+  onNavigateToEditor,
+}) => {
   const sessions = useCompanionStore((s) => s.sessions);
   const activeSessionId = useCompanionStore((s) => s.activeSessionId);
   const messagesBySession = useCompanionStore((s) => s.messagesBySession);
@@ -61,6 +65,7 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
   const [includeActiveDoc, setIncludeActiveDoc] = useState(true);
   const [draft, setDraft] = useState("");
   const [bufferedInputs, setBufferedInputs] = useState<string[]>([]);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const bufferRef = useRef<string[]>([]);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSendMetaRef = useRef<{
@@ -133,6 +138,9 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
     const trimmed = draft.trim();
     if (!trimmed || sending) return;
     setDraft("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "";
+    }
     const contextDoc =
       includeActiveDoc && activeDocPath ? activeDocPath : undefined;
 
@@ -245,6 +253,17 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
         activeTurnId={activeTurnId}
         turnPhase={turnPhase}
         streamingDeltas={streamingDeltas}
+        onOpenCitation={(docPath) => {
+          void useEditorStore.getState().openDoc(docPath);
+          onNavigateToEditor?.(docPath);
+        }}
+        onSelectStarter={(prompt, mode) => {
+          if (mode) {
+            setSendMode(mode);
+          }
+          setDraft(prompt);
+          textareaRef.current?.focus();
+        }}
       />
 
       {/* Live 4-Role Roundtable Blackboard */}
@@ -312,13 +331,24 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({ autoInit = true }) => {
 
         <div className="ambra-composer-input-wrap">
           <textarea
+            ref={textareaRef}
             className="ambra-composer-textarea"
             rows={2}
             aria-label="向 Ambra 发送消息"
-            placeholder="输入你想聊的，或抛出一个纠结..."
+            placeholder="输入你想聊的，或抛出一个纠结... (Enter 发送 · Shift+Enter 换行)"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              if (el.scrollHeight > 0) {
+                el.style.height = `${Math.min(132, Math.max(46, el.scrollHeight))}px`;
+              }
+            }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void handleSend();

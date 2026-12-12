@@ -8,7 +8,9 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { Button, Modal, toast } from "../../components";
 import type { VaultNode } from "../../lib/types";
@@ -48,6 +50,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const openDoc = useEditorStore((s) => s.openDoc);
 
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
+  const [filterText, setFilterText] = useState("");
   const [creatingNote, setCreatingNote] = useState(false);
   const [newNotePath, setNewNotePath] = useState("");
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
@@ -75,6 +78,28 @@ export const FileTree: React.FC<FileTreeProps> = ({
     return sortNodes(tree);
   }, [tree]);
 
+  const filteredTree = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return sortedTree;
+    const filterNodes = (nodes: VaultNode[]): VaultNode[] => {
+      const kept: VaultNode[] = [];
+      for (const n of nodes) {
+        if (n.isDir) {
+          const matchingChildren = filterNodes(n.children ?? []);
+          if (matchingChildren.length > 0 || n.name.toLowerCase().includes(q)) {
+            kept.push({ ...n, children: matchingChildren });
+          }
+        } else if (
+          n.name.toLowerCase().includes(q) ||
+          n.path.toLowerCase().includes(q)
+        ) {
+          kept.push(n);
+        }
+      }
+      return kept;
+    };
+    return filterNodes(sortedTree);
+  }, [filterText, sortedTree]);
   const toggleDir = (dirPath: string) => {
     setExpandedDirs((prev) => {
       const current = prev[dirPath] ?? true;
@@ -278,6 +303,30 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </div>
       </div>
 
+      {sortedTree.length > 0 && (
+        <div className="ambra-tree-filter-wrap">
+          <Search size={12} className="ambra-tree-filter-icon" />
+          <input
+            type="text"
+            className="ambra-tree-filter-input"
+            aria-label="筛选文件树笔记"
+            placeholder="筛选笔记..."
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
+          {filterText && (
+            <button
+              type="button"
+              className="ambra-tree-filter-clear"
+              aria-label="清除文件树筛选"
+              onClick={() => setFilterText("")}
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
+      )}
+
       {creatingNote && (
         <form className="ambra-tree-create-form" onSubmit={(e) => void handleCreateNote(e)}>
           <input
@@ -327,8 +376,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
               </Button>
             )}
           </div>
+        ) : filteredTree.length === 0 ? (
+          <p className="ambra-tree-empty">未找到匹配「{filterText}」的笔记</p>
         ) : (
-          sortedTree.map((node) => renderNode(node, 0))
+          filteredTree.map((node) => renderNode(node, 0))
         )}
       </div>
 

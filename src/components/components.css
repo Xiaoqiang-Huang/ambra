@@ -156,23 +156,41 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(20, 16, 12, 0.44);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: ambra-backdrop-fade 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ambra-modal-dialog {
   width: 100%;
   max-width: 520px;
-  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   display: flex;
   flex-direction: column;
-  border-radius: var(--lg-radius-outer, 16px);
-  background: var(--lg-paper, #ffffff);
-  color: var(--lg-ink, #111827);
+  border-radius: var(--lg-radius-outer, 18px);
+  background: var(--lg-paper, #fcfbf8);
+  color: var(--lg-ink, #181614);
   box-shadow: var(--lg-shadow-capsule);
-  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.08));
+  border: 1px solid var(--lg-hairline-strong, rgba(28, 24, 19, 0.12));
   overflow: hidden;
+  animation: ambra-dialog-spring 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes ambra-backdrop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ambra-dialog-spring {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .ambra-modal-header {
@@ -240,28 +258,40 @@
   justify-content: space-between;
   gap: 10px;
   padding: 11px 14px;
-  border-radius: var(--lg-radius-inner, 12px);
-  background: var(--lg-paper, #ffffff);
-  color: var(--lg-ink, #111827);
+  border-radius: var(--lg-radius-inner, 13px);
+  background: var(--lg-paper-elevated, #ffffff);
+  color: var(--lg-ink, #181614);
   box-shadow: var(--lg-shadow-capsule);
-  border: 1px solid var(--lg-hairline, rgba(15, 23, 42, 0.08));
+  border: 1px solid var(--lg-hairline-strong, rgba(28, 24, 19, 0.12));
   font-size: 13px;
+  animation: ambra-toast-spring 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes ambra-toast-spring {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .ambra-toast--success {
-  border-left: 3px solid #22c55e;
+  border-left: 3px solid #2c6a48;
 }
 
 .ambra-toast--error {
-  border-left: 3px solid #ef4444;
+  border-left: 3px solid #b4342a;
 }
 
 .ambra-toast--warning {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid #b86a1e;
 }
 
 .ambra-toast--info {
-  border-left: 3px solid var(--lg-accent, #1a73e8);
+  border-left: 3px solid var(--lg-accent, #b86a1e);
 }
 
 .ambra-toast-content {

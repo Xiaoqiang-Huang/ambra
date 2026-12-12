@@ -1,6 +1,6 @@
-import React from "react";
-import { AlertCircle, BookMarked, Sparkles } from "lucide-react";
-import type { ChatMessageDto } from "../../lib/types";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, ArrowDown, BookMarked, Sparkles } from "lucide-react";
+import type { ChatMessageDto, ChatSendMode } from "../../lib/types";
 import type {
   DispatchingQueueState,
   StreamingDeltaItem,
@@ -19,7 +19,30 @@ export interface BubbleStreamProps {
   turnPhase?: TurnPhase | null;
   streamingDeltas?: StreamingDeltaItem[];
   onOpenCitation?: (docPath: string) => void;
+  onSelectStarter?: (prompt: string, mode?: ChatSendMode) => void;
 }
+
+const CONVERSATION_STARTERS: {
+  label: string;
+  prompt: string;
+  mode: ChatSendMode;
+}[] = [
+  {
+    label: "复盘今日重点推进",
+    prompt: "结合我今天的笔记，帮我梳理一下今天真正推进的核心进展和还没收尾的事项。",
+    mode: "auto",
+  },
+  {
+    label: "开启四角色议会圆桌",
+    prompt: "我最近在一个关键决策上有纠结，请开启四角色内在议会帮我从经历、心理、项目与盲区四个角度拆解。",
+    mode: "roundtable",
+  },
+  {
+    label: "检视近期状态与节律",
+    prompt: "结合我的五维长期记忆和边界原则，看看我最近的工作与情绪节律有没有值得注意的盲点。",
+    mode: "auto",
+  },
+];
 
 export const BubbleStream: React.FC<BubbleStreamProps> = ({
   messages,
@@ -31,7 +54,12 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
   turnPhase = null,
   streamingDeltas = [],
   onOpenCitation,
+  onSelectStarter,
 }) => {
+  const streamRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
+
   const handleCitationClick = (path: string) => {
     if (onOpenCitation) {
       onOpenCitation(path);
@@ -51,13 +79,40 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
     isTypingBubble ||
     Boolean(activeTurnId);
 
+  const scrollToLatest = () => {
+    const el = streamRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    stickToBottomRef.current = true;
+    setShowJumpBottom(false);
+  };
+
+  useEffect(() => {
+    if (!stickToBottomRef.current) return;
+    const el = streamRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [
+    messages.length,
+    dispatchingQueue?.shownBubbles.length,
+    streamingDeltas.length,
+    isTypingBubble,
+  ]);
+
   return (
     <div
+      ref={streamRef}
       className="ambra-bubble-stream"
       data-testid="bubble-stream"
       role="log"
       aria-live="polite"
       aria-label="陪伴对话消息流"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        stickToBottomRef.current = nearBottom;
+        setShowJumpBottom(!nearBottom && hasContent);
+      }}
     >
       {!hasContent && (
         <div className="ambra-bubble-empty" data-testid="bubble-stream-empty">
@@ -65,6 +120,20 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
           <p>
             你好，我是 Ambra。可以随时和我聊聊此刻的想法、纠结，或切换到内在议会圆桌。
           </p>
+          {onSelectStarter && (
+            <div className="ambra-starter-chips" aria-label="快捷开场话题">
+              {CONVERSATION_STARTERS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="ambra-starter-chip"
+                  onClick={() => onSelectStarter(item.prompt, item.mode)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -212,6 +281,18 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
           </span>
           <span>正在输入...</span>
         </div>
+      )}
+
+      {showJumpBottom && (
+        <button
+          type="button"
+          className="ambra-scroll-bottom-btn"
+          aria-label="滚动至最新消息"
+          onClick={scrollToLatest}
+        >
+          <ArrowDown size={12} />
+          <span>最新消息</span>
+        </button>
       )}
     </div>
   );

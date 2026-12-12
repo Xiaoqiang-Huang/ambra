@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { FileText, Search } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { FileText, Search, X } from "lucide-react";
 import { Button, GlassCard } from "../../components";
 import type { SearchHit, SearchMode } from "../../lib/types";
 import { useEditorStore } from "../../stores/editorStore";
@@ -7,6 +7,7 @@ import { useVaultStore } from "../../stores/vaultStore";
 
 export interface GlobalSearchProps {
   onOpenNote?: (path: string) => void;
+  initialQuery?: string;
 }
 
 const MODE_LABELS: { id: SearchMode; label: string }[] = [
@@ -37,11 +38,14 @@ function renderHighlightedSnippet(snippet: string, query: string): React.ReactNo
   );
 }
 
-export const GlobalSearch: React.FC<GlobalSearchProps> = ({ onOpenNote }) => {
+export const GlobalSearch: React.FC<GlobalSearchProps> = ({
+  onOpenNote,
+  initialQuery,
+}) => {
   const searchHybrid = useVaultStore((s) => s.searchHybrid);
   const openDoc = useEditorStore((s) => s.openDoc);
 
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery ?? "");
   const [mode, setMode] = useState<SearchMode>("hybrid");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -63,6 +67,14 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({ onOpenNote }) => {
       setSearching(false);
     }
   };
+
+  useEffect(() => {
+    if (initialQuery && initialQuery.trim()) {
+      setQuery(initialQuery);
+      void runSearch(initialQuery, mode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   const handleOpenHit = async (docPath: string) => {
     await openDoc(docPath);
@@ -97,6 +109,20 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({ onOpenNote }) => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {query && (
+            <button
+              type="button"
+              className="ambra-search-clear-btn"
+              aria-label="清空检索词"
+              onClick={() => {
+                setQuery("");
+                setHits([]);
+                setHasSearched(false);
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
         <Button type="submit" variant="primary" loading={searching}>
           搜索

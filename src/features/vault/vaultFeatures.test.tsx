@@ -451,10 +451,13 @@ describe("Vault M1 UI features", () => {
     expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("[[A|AliasA]]");
     expect(screen.getByTestId("backlinks-panel")).toHaveTextContent("Note B");
 
-    // Click heading in outline
+    // Click heading in outline & verify live document statusbar
     fireEvent.click(within(outlinePanel).getByText("Section 1"));
     expect(screen.getByTestId("selected-heading-hint")).toHaveTextContent(
       "定位至 L2: Section 1",
+    );
+    expect(screen.getByTestId("editor-statusbar")).toHaveTextContent(
+      "Notes/A.md",
     );
 
     // Click outlink to open B.md

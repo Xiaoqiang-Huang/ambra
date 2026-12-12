@@ -1,16 +1,21 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   BookOpen,
+  CheckCircle2,
   Code2,
   Eye,
   FilePlus,
   PanelRight,
   Save,
   Search,
+  ShieldOff,
   X,
 } from "lucide-react";
 import { Button, toast } from "../../components";
-import { MarkdownEditor } from "../../editor/MarkdownEditor";
+import {
+  type EditorJumpRequest,
+  MarkdownEditor,
+} from "../../editor/MarkdownEditor";
 import { vaultSaveAttachment } from "../../lib/ipc";
 import {
   type EditorHeading,
@@ -25,6 +30,25 @@ import { OutlinePanel } from "./OutlinePanel";
 export interface VaultWorkbenchProps {
   theme?: "light" | "dark";
   onOpenQuickSwitcher?: () => void;
+  onSearchTag?: (tag: string) => void;
+}
+
+function computeContentMetrics(text: string): {
+  words: number;
+  lines: number;
+  readMinutes: number;
+} {
+  if (!text) return { words: 0, lines: 1, readMinutes: 1 };
+  const lines = text.split(/\r?\n/).length;
+  const cjkCount = (text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
+  const latinWords = (
+    text
+      .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ")
+      .match(/[A-Za-z0-9_'-]+/g) ?? []
+  ).length;
+  const words = cjkCount + latinWords;
+  const readMinutes = Math.max(1, Math.ceil(words / 320));
+  return { words, lines, readMinutes };
 }
 
 const VIEW_MODES: { id: EditorViewMode; label: string; icon: React.ReactNode }[] = [
@@ -36,6 +60,7 @@ const VIEW_MODES: { id: EditorViewMode; label: string; icon: React.ReactNode }[]
 export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   theme = "light",
   onOpenQuickSwitcher,
+  onSearchTag,
 }) => {
   const allNotePaths = useVaultStore((s) => s.allNotePaths);
   const createDoc = useVaultStore((s) => s.createDoc);
@@ -59,11 +84,19 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   const [selectedHeading, setSelectedHeading] = useState<EditorHeading | null>(
     null,
   );
+  const [jumpRequest, setJumpRequest] = useState<EditorJumpRequest | null>(
+    null,
+  );
 
   const activeDoc = activeTabPath ? docsByPath[activeTabPath] : undefined;
   const activeContent = activeTabPath
     ? (draftsByPath[activeTabPath] ?? activeDoc?.content ?? "")
     : "";
+  const isActiveDirty = Boolean(activeTabPath && dirtyByPath[activeTabPath]);
+  const docMetrics = useMemo(
+    () => computeContentMetrics(activeContent),
+    [activeContent],
+  );
 
   const handleQuickNewNote = async () => {
     const stamp = new Date().toISOString().slice(0, 10);
@@ -162,27 +195,70 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
       <div className="ambra-workbench-body">
         <div className="ambra-workbench-editor-pane">
           {activeTabPath ? (
-            <MarkdownEditor
-              docPath={activeTabPath}
-              content={activeContent}
-              viewMode={viewMode}
-              theme={theme}
-              allNotePaths={allNotePaths}
-              onChange={(nextContent) => updateDraft(activeTabPath, nextContent)}
-              onSave={() => saveDoc(activeTabPath)}
-              onOpenWikilink={(target) => {
-                void resolveWikilinkTarget(target);
-              }}
-              onSaveAttachment={async (fileName, bytesBase64) => {
-                const receipt = await vaultSaveAttachment(
-                  activeTabPath,
-                  fileName,
-                  bytesBase64,
-                );
-                toast.success(`已保存附件 ${receipt.relPath}`);
-                return receipt;
-              }}
-            />
+            <>
+              <MarkdownEditor
+                docPath={activeTabPath}
+                content={activeContent}
+                viewMode={viewMode}
+                theme={theme}
+                allNotePaths={allNotePaths}
+                jumpToLine={jumpRequest}
+                onChange={(nextContent) => updateDraft(activeTabPath, nextContent)}
+                onSave={() => saveDoc(activeTabPath)}
+                onOpenWikilink={(target) => {
+                  void resolveWikilinkTarget(target);
+                }}
+                onSaveAttachment={async (fileName, bytesBase64) => {
+                  const receipt = await vaultSaveAttachment(
+                    activeTabPath,
+                    fileName,
+                    bytesBase64,
+                  );
+                  toast.success(`已保存附件 ${receipt.relPath}`);
+                  return receipt;
+                }}
+              />
+              <footer
+                className="ambra-editor-statusbar"
+                data-testid="editor-statusbar"
+                aria-label="当前文档状态栏"
+              >
+                <div className="ambra-editor-statusbar-left">
+                  <span className="ambra-statusbar-path">{activeTabPath}</span>
+                  {activeDoc?.aiExcluded && (
+                    <span
+                      className="ambra-statusbar-privacy"
+                      title="已标记 ai_exclude / #private，AI 与屏幕感知不会读取此文档"
+                    >
+                      <ShieldOff size={11} />
+                      <span>AI 隐私排除</span>
+                    </span>
+                  )}
+                </div>
+                <div className="ambra-editor-statusbar-right">
+                  <span>{docMetrics.words} 字</span>
+                  <span>·</span>
+                  <span>{docMetrics.lines} 行</span>
+                  <span>·</span>
+                  <span>约 {docMetrics.readMinutes} 分钟阅读</span>
+                  <span>·</span>
+                  <span
+                    className={`ambra-statusbar-sync${isActiveDirty ? " is-dirty" : ""}`}
+                  >
+                    {saving ? (
+                      "保存中..."
+                    ) : isActiveDirty ? (
+                      "未保存 (Ctrl+S)"
+                    ) : (
+                      <>
+                        <CheckCircle2 size={11} />
+                        <span>已同步本地</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              </footer>
+            </>
           ) : (
             <article className="ambra-gallery-paper" data-testid="workbench-empty-state">
               <div className="ambra-chip is-purple">Ambra 工作台 · M1</div>
@@ -224,9 +300,15 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
               </div>
             )}
             <OutlinePanel
-              onSelectHeading={(heading) => setSelectedHeading(heading)}
+              onSelectHeading={(heading) => {
+                setSelectedHeading(heading);
+                setJumpRequest((prev) => ({
+                  line: heading.line,
+                  nonce: (prev?.nonce ?? 0) + 1,
+                }));
+              }}
             />
-            <BacklinksPanel />
+            <BacklinksPanel onSearchTag={onSearchTag} />
           </aside>
         )}
       </div>

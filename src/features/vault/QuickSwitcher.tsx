@@ -82,6 +82,9 @@ export const QuickSwitcher: React.FC<QuickSwitcherProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (totalOptions > 0) {

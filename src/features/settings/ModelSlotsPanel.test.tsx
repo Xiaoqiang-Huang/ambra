@@ -10,6 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import { ToastContainer } from "../../components";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { CompanionMemorySettingsPanel } from "./CompanionMemorySettingsPanel";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
 
 function makeSampleConfig(): AppConfig {
@@ -208,6 +209,45 @@ describe("ModelSlotsPanel", () => {
       expect(mockInvoke).toHaveBeenCalledWith("settings_update", {
         patch: { globalCaptureShortcut: "Alt+Shift+A" },
       });
+    });
+  });
+
+  it("CompanionMemorySettingsPanel configures debounce, quiet hours, night rumination, and auto overview export", async () => {
+    const cfg = makeSampleConfig();
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "settings_get") return cfg;
+      if (cmd === "settings_update") {
+        const patch = (args?.patch ?? {}) as Partial<AppConfig>;
+        return {
+          ...cfg,
+          companion: { ...cfg.companion, ...(patch.companion ?? {}) },
+          memory: { ...cfg.memory, ...(patch.memory ?? {}) },
+        };
+      }
+      return null;
+    });
+
+    render(<CompanionMemorySettingsPanel />);
+
+    const debounceInput = await screen.findByLabelText("短句合并防抖毫秒");
+    fireEvent.change(debounceInput, { target: { value: "2200" } });
+    fireEvent.click(
+      screen.getByLabelText("夜间反刍后自动导出 Self-Overview.md"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "保存陪伴与记忆设置" }),
+    );
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "settings_update",
+        expect.objectContaining({
+          patch: expect.objectContaining({
+            companion: expect.objectContaining({ inputDebounceMs: 2200 }),
+            memory: expect.objectContaining({ selfOverviewExportEnabled: true }),
+          }),
+        }),
+      );
     });
   });
 });

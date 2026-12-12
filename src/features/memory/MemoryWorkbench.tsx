@@ -13,10 +13,12 @@ export type MemoryWorkbenchTab = "atlas" | "candidates" | "mental-model";
 
 export interface MemoryWorkbenchProps {
   initialTab?: MemoryWorkbenchTab;
+  onOpenSourceNote?: (docPath: string) => void;
 }
 
 export const MemoryWorkbench: React.FC<MemoryWorkbenchProps> = ({
   initialTab = "atlas",
+  onOpenSourceNote,
 }) => {
   const pendingCount = useMemoryStore((s) => s.pendingCount);
   const error = useMemoryStore((s) => s.error);
@@ -186,9 +188,12 @@ export const MemoryWorkbench: React.FC<MemoryWorkbenchProps> = ({
         {subTab === "atlas" && (
           <MemoryAtlas
             onInspectEvolution={(memory) => void handleInspectEvolution(memory)}
+            onOpenSourceNote={onOpenSourceNote}
           />
         )}
-        {subTab === "candidates" && <CandidateReviewQueue />}
+        {subTab === "candidates" && (
+          <CandidateReviewQueue onOpenSourceNote={onOpenSourceNote} />
+        )}
         {subTab === "mental-model" && <MentalModelPanel />}
       </div>
 
