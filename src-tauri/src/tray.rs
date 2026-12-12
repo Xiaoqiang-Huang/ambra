@@ -20,7 +20,7 @@ pub fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, is_paused: bool) -> tauri
     let desktop_pet = MenuItem::with_id(
         app,
         MENU_DESKTOP_PET_ID,
-        "召唤/收起桌面琥珀酱",
+        "召唤/收起桌面桌宠",
         true,
         None::<&str>,
     )?;
