@@ -86,6 +86,7 @@ dependencies = [
  "ambra-core",
  "ambra-db",
  "ambra-memory",
+ "ambra-pi-agent",
  "ambra-vault",
  "ambra-vision",
  "axum",
@@ -132,11 +133,14 @@ dependencies = [
  "ambra-core",
  "ambra-db",
  "ambra-memory",
+ "ambra-pi-agent",
+ "ambra-vault",
  "async-trait",
  "chrono",
  "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
 ]
@@ -188,6 +192,18 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "ambra-pi-agent"
+version = "0.1.0"
+dependencies = [
+ "ambra-ai",
+ "ambra-core",
+ "async-trait",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

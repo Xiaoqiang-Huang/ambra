@@ -23,11 +23,33 @@ pub enum AiSlotKind {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct AiToolDeclaration {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatMessageInput {
     pub role: String,
     pub content: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<AiToolCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl ChatMessageInput {
@@ -36,6 +58,9 @@ impl ChatMessageInput {
             role: role.into(),
             content: content.into(),
             image_base64: None,
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            name: None,
         }
     }
 
@@ -48,6 +73,35 @@ impl ChatMessageInput {
             role: role.into(),
             content: content.into(),
             image_base64: Some(image_base64.into()),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+            name: None,
+        }
+    }
+
+    pub fn assistant_tool_calls(content: impl Into<String>, tool_calls: Vec<AiToolCall>) -> Self {
+        Self {
+            role: "assistant".to_string(),
+            content: content.into(),
+            image_base64: None,
+            tool_calls,
+            tool_call_id: None,
+            name: None,
+        }
+    }
+
+    pub fn tool_result(
+        tool_call_id: impl Into<String>,
+        name: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        Self {
+            role: "tool".to_string(),
+            content: content.into(),
+            image_base64: None,
+            tool_calls: Vec::new(),
+            tool_call_id: Some(tool_call_id.into()),
+            name: Some(name.into()),
         }
     }
 }
@@ -63,6 +117,21 @@ pub struct ChatCompletionRequest {
     pub max_tokens: Option<u32>,
     #[serde(default)]
     pub json_mode: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<AiToolDeclaration>,
+}
+
+impl Default for ChatCompletionRequest {
+    fn default() -> Self {
+        Self {
+            slot: AiSlotKind::Chat,
+            messages: Vec::new(),
+            temperature: None,
+            max_tokens: None,
+            json_mode: false,
+            tools: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -72,6 +141,10 @@ pub struct ChatCompletionResponse {
     pub tokens_in: u32,
     pub tokens_out: u32,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<AiToolCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -924,6 +997,22 @@ fn split_data_url(raw_or_data_url: &str) -> (&str, &str) {
     ("image/jpeg", trimmed)
 }
 
+fn parse_tool_arguments_value(raw: Option<&Value>) -> Value {
+    match raw {
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str(trimmed).unwrap_or_else(|_| json!({}))
+            }
+        }
+        Some(Value::Object(map)) => Value::Object(map.clone()),
+        Some(other) if !other.is_null() => other.clone(),
+        _ => json!({}),
+    }
+}
+
 pub fn build_openai_chat_payload(
     slot: &AiSlotConfig,
     req: &ChatCompletionRequest,
@@ -933,7 +1022,34 @@ pub fn build_openai_chat_payload(
         .messages
         .iter()
         .map(|msg| {
-            if let Some(img) = msg.image_base64.as_deref().filter(|s| !s.trim().is_empty()) {
+            if msg.role.eq_ignore_ascii_case("tool") {
+                json!({
+                    "role": "tool",
+                    "tool_call_id": msg.tool_call_id.clone().unwrap_or_default(),
+                    "content": msg.content,
+                })
+            } else if !msg.tool_calls.is_empty() {
+                let tc_json: Vec<Value> = msg
+                    .tool_calls
+                    .iter()
+                    .map(|tc| {
+                        json!({
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": serde_json::to_string(&tc.arguments)
+                                    .unwrap_or_else(|_| "{}".to_string()),
+                            }
+                        })
+                    })
+                    .collect();
+                json!({
+                    "role": "assistant",
+                    "content": if msg.content.is_empty() { Value::Null } else { json!(msg.content) },
+                    "tool_calls": tc_json,
+                })
+            } else if let Some(img) = msg.image_base64.as_deref().filter(|s| !s.trim().is_empty()) {
                 let mut parts = Vec::new();
                 if !msg.content.is_empty() {
                     parts.push(json!({
@@ -972,7 +1088,23 @@ pub fn build_openai_chat_payload(
         if let Some(max_tokens) = req.max_tokens {
             obj.insert("max_tokens".to_string(), json!(max_tokens));
         }
-        if req.json_mode {
+        if !req.tools.is_empty() {
+            let tools_json: Vec<Value> = req
+                .tools
+                .iter()
+                .map(|t| {
+                    json!({
+                        "type": "function",
+                        "function": {
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.parameters,
+                        }
+                    })
+                })
+                .collect();
+            obj.insert("tools".to_string(), Value::Array(tools_json));
+        } else if req.json_mode {
             obj.insert(
                 "response_format".to_string(),
                 json!({ "type": "json_object" }),
@@ -988,13 +1120,74 @@ pub fn build_anthropic_chat_payload(
     stream: bool,
 ) -> Value {
     let mut system_parts = Vec::new();
-    let mut messages = Vec::new();
+    let mut messages: Vec<Value> = Vec::new();
 
     for msg in &req.messages {
         if msg.role.eq_ignore_ascii_case("system") {
             if !msg.content.trim().is_empty() {
                 system_parts.push(msg.content.clone());
             }
+            continue;
+        }
+
+        if msg.role.eq_ignore_ascii_case("tool") {
+            let block = json!({
+                "type": "tool_result",
+                "tool_use_id": msg.tool_call_id.clone().unwrap_or_default(),
+                "content": msg.content,
+            });
+            let merged = if let Some(last) = messages.last_mut() {
+                if last.get("role").and_then(Value::as_str) == Some("user")
+                    && last
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .is_some_and(|arr| {
+                            arr.iter().all(|b| {
+                                b.get("type").and_then(Value::as_str) == Some("tool_result")
+                            })
+                        })
+                {
+                    if let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut) {
+                        arr.push(block.clone());
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if !merged {
+                messages.push(json!({
+                    "role": "user",
+                    "content": [block],
+                }));
+            }
+            continue;
+        }
+
+        if !msg.tool_calls.is_empty() {
+            let mut blocks = Vec::new();
+            if !msg.content.is_empty() {
+                blocks.push(json!({
+                    "type": "text",
+                    "text": msg.content,
+                }));
+            }
+            for tc in &msg.tool_calls {
+                blocks.push(json!({
+                    "type": "tool_use",
+                    "id": tc.id,
+                    "name": tc.name,
+                    "input": tc.arguments,
+                }));
+            }
+            messages.push(json!({
+                "role": "assistant",
+                "content": blocks,
+            }));
             continue;
         }
 
@@ -1045,6 +1238,20 @@ pub fn build_anthropic_chat_payload(
         if let Some(temp) = req.temperature {
             obj.insert("temperature".to_string(), json!(temp));
         }
+        if !req.tools.is_empty() {
+            let tools_json: Vec<Value> = req
+                .tools
+                .iter()
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "input_schema": t.parameters,
+                    })
+                })
+                .collect();
+            obj.insert("tools".to_string(), Value::Array(tools_json));
+        }
     }
     payload
 }
@@ -1062,9 +1269,29 @@ pub fn build_ollama_chat_payload(
                 "role": msg.role,
                 "content": msg.content,
             });
-            if let Some(img) = msg.image_base64.as_deref().filter(|s| !s.trim().is_empty()) {
-                let (_, raw_data) = split_data_url(img);
-                if let Some(obj) = entry.as_object_mut() {
+            if let Some(obj) = entry.as_object_mut() {
+                if msg.role.eq_ignore_ascii_case("tool") {
+                    if let Some(name) = &msg.name {
+                        obj.insert("tool_name".to_string(), json!(name));
+                    }
+                }
+                if !msg.tool_calls.is_empty() {
+                    let tc_json: Vec<Value> = msg
+                        .tool_calls
+                        .iter()
+                        .map(|tc| {
+                            json!({
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": tc.arguments,
+                                }
+                            })
+                        })
+                        .collect();
+                    obj.insert("tool_calls".to_string(), Value::Array(tc_json));
+                }
+                if let Some(img) = msg.image_base64.as_deref().filter(|s| !s.trim().is_empty()) {
+                    let (_, raw_data) = split_data_url(img);
                     obj.insert("images".to_string(), json!([raw_data]));
                 }
             }
@@ -1078,7 +1305,23 @@ pub fn build_ollama_chat_payload(
         "stream": stream,
     });
     if let Some(obj) = payload.as_object_mut() {
-        if req.json_mode {
+        if !req.tools.is_empty() {
+            let tools_json: Vec<Value> = req
+                .tools
+                .iter()
+                .map(|t| {
+                    json!({
+                        "type": "function",
+                        "function": {
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.parameters,
+                        }
+                    })
+                })
+                .collect();
+            obj.insert("tools".to_string(), Value::Array(tools_json));
+        } else if req.json_mode {
             obj.insert("format".to_string(), json!("json"));
         }
         if req.temperature.is_some() || req.max_tokens.is_some() {
@@ -1110,14 +1353,20 @@ pub fn parse_openai_chat_response(
         return Err(AmbraError::AiProvider(format!("OpenAI error: {err_msg}")));
     }
 
-    let message = parsed
+    let choice = parsed
         .get("choices")
         .and_then(Value::as_array)
         .and_then(|arr| arr.first())
-        .and_then(|choice| choice.get("message"))
         .ok_or_else(|| {
-            AmbraError::AiProvider("Missing choices[0].message in OpenAI response".to_string())
+            AmbraError::AiProvider("Missing choices[0] in OpenAI response".to_string())
         })?;
+    let stop_reason = choice
+        .get("finish_reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let message = choice.get("message").ok_or_else(|| {
+        AmbraError::AiProvider("Missing choices[0].message in OpenAI response".to_string())
+    })?;
 
     let content = match message.get("content") {
         Some(Value::String(s)) => s.clone(),
@@ -1128,6 +1377,35 @@ pub fn parse_openai_chat_response(
             .join(""),
         _ => String::new(),
     };
+
+    let tool_calls = message
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .enumerate()
+                .filter_map(|(idx, item)| {
+                    let func = item.get("function")?;
+                    let name = func.get("name")?.as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("call_{idx}"));
+                    let arguments = parse_tool_arguments_value(func.get("arguments"));
+                    Some(AiToolCall {
+                        id,
+                        name: name.to_string(),
+                        arguments,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
 
     let tokens_in = parsed
         .get("usage")
@@ -1150,6 +1428,8 @@ pub fn parse_openai_chat_response(
         tokens_in,
         tokens_out,
         model,
+        tool_calls,
+        stop_reason,
     })
 }
 
@@ -1208,18 +1488,48 @@ pub fn parse_anthropic_chat_response(
         )));
     }
 
-    let content = parsed
-        .get("content")
-        .and_then(Value::as_array)
-        .map(|blocks| {
-            blocks
-                .iter()
+    let blocks = parsed.get("content").and_then(Value::as_array);
+    let content = blocks
+        .map(|arr| {
+            arr.iter()
                 .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
                 .filter_map(|b| b.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("")
         })
         .unwrap_or_default();
+
+    let tool_calls = blocks
+        .map(|arr| {
+            arr.iter()
+                .enumerate()
+                .filter(|(_, b)| b.get("type").and_then(Value::as_str) == Some("tool_use"))
+                .filter_map(|(idx, b)| {
+                    let name = b.get("name")?.as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let id = b
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("toolu_{idx}"));
+                    let arguments = parse_tool_arguments_value(b.get("input"));
+                    Some(AiToolCall {
+                        id,
+                        name: name.to_string(),
+                        arguments,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let stop_reason = parsed
+        .get("stop_reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
     let tokens_in = parsed
         .get("usage")
@@ -1242,6 +1552,8 @@ pub fn parse_anthropic_chat_response(
         tokens_in,
         tokens_out,
         model,
+        tool_calls,
+        stop_reason,
     })
 }
 
@@ -1256,12 +1568,44 @@ pub fn parse_ollama_chat_response(
         return Err(AmbraError::AiProvider(format!("Ollama error: {err_msg}")));
     }
 
-    let content = parsed
-        .get("message")
+    let message = parsed.get("message");
+    let content = message
         .and_then(|m| m.get("content"))
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
+    let tool_calls = message
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .enumerate()
+                .filter_map(|(idx, item)| {
+                    let func = item.get("function")?;
+                    let name = func.get("name")?.as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("ollama_call_{idx}"));
+                    let arguments = parse_tool_arguments_value(func.get("arguments"));
+                    Some(AiToolCall {
+                        id,
+                        name: name.to_string(),
+                        arguments,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let stop_reason = parsed
+        .get("done_reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let tokens_in = parsed
         .get("prompt_eval_count")
         .and_then(Value::as_u64)
@@ -1281,6 +1625,8 @@ pub fn parse_ollama_chat_response(
         tokens_in,
         tokens_out,
         model,
+        tool_calls,
+        stop_reason,
     })
 }
 
@@ -1438,20 +1784,56 @@ async fn read_openai_sse_stream(
 }
 
 #[derive(Default)]
+struct PartialToolCallAcc {
+    id: String,
+    name: String,
+    arguments_raw: String,
+    initial_arguments: Option<Value>,
+}
+
+#[derive(Default)]
 struct OpenAiSseAccumulator {
     content: String,
     tokens_in: u32,
     tokens_out: u32,
     model: String,
+    tool_calls: Vec<PartialToolCallAcc>,
+    stop_reason: Option<String>,
 }
 
 impl OpenAiSseAccumulator {
     fn into_response(self) -> ChatCompletionResponse {
+        let tool_calls = self
+            .tool_calls
+            .into_iter()
+            .enumerate()
+            .filter(|(_, tc)| !tc.name.trim().is_empty())
+            .map(|(idx, tc)| {
+                let id = if tc.id.trim().is_empty() {
+                    format!("call_{idx}")
+                } else {
+                    tc.id
+                };
+                let arguments = if !tc.arguments_raw.trim().is_empty() {
+                    serde_json::from_str(&tc.arguments_raw).unwrap_or_else(|_| json!({}))
+                } else {
+                    tc.initial_arguments.unwrap_or_else(|| json!({}))
+                };
+                AiToolCall {
+                    id,
+                    name: tc.name,
+                    arguments,
+                }
+            })
+            .collect();
+
         ChatCompletionResponse {
             content: self.content,
             tokens_in: self.tokens_in,
             tokens_out: self.tokens_out,
             model: self.model,
+            tool_calls,
+            stop_reason: self.stop_reason,
         }
     }
 }
@@ -1496,17 +1878,48 @@ fn process_openai_sse_line(
         }
     }
 
-    if let Some(delta) = parsed
+    if let Some(choice) = parsed
         .get("choices")
         .and_then(Value::as_array)
         .and_then(|arr| arr.first())
-        .and_then(|c| c.get("delta"))
-        .and_then(|d| d.get("content"))
-        .and_then(Value::as_str)
     {
-        if !delta.is_empty() {
-            acc.content.push_str(delta);
-            let _ = on_delta.send(delta.to_string());
+        if let Some(finish) = choice.get("finish_reason").and_then(Value::as_str) {
+            acc.stop_reason = Some(finish.to_string());
+        }
+        if let Some(delta_obj) = choice.get("delta") {
+            if let Some(delta) = delta_obj.get("content").and_then(Value::as_str) {
+                if !delta.is_empty() {
+                    acc.content.push_str(delta);
+                    let _ = on_delta.send(delta.to_string());
+                }
+            }
+            if let Some(tc_arr) = delta_obj.get("tool_calls").and_then(Value::as_array) {
+                for (fallback_idx, tc_delta) in tc_arr.iter().enumerate() {
+                    let idx = tc_delta
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .map(|i| i as usize)
+                        .unwrap_or(fallback_idx);
+                    if acc.tool_calls.len() <= idx {
+                        acc.tool_calls
+                            .resize_with(idx + 1, PartialToolCallAcc::default);
+                    }
+                    let slot_tc = &mut acc.tool_calls[idx];
+                    if let Some(id) = tc_delta.get("id").and_then(Value::as_str) {
+                        if !id.is_empty() {
+                            slot_tc.id = id.to_string();
+                        }
+                    }
+                    if let Some(func) = tc_delta.get("function") {
+                        if let Some(name) = func.get("name").and_then(Value::as_str) {
+                            slot_tc.name.push_str(name);
+                        }
+                        if let Some(args_part) = func.get("arguments").and_then(Value::as_str) {
+                            slot_tc.arguments_raw.push_str(args_part);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1555,15 +1968,43 @@ struct AnthropicSseAccumulator {
     tokens_in: u32,
     tokens_out: u32,
     model: String,
+    tool_blocks: Vec<(usize, PartialToolCallAcc)>,
+    stop_reason: Option<String>,
 }
 
 impl AnthropicSseAccumulator {
     fn into_response(self) -> ChatCompletionResponse {
+        let tool_calls = self
+            .tool_blocks
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (_, tc))| !tc.name.trim().is_empty())
+            .map(|(idx, (_, tc))| {
+                let id = if tc.id.trim().is_empty() {
+                    format!("toolu_{idx}")
+                } else {
+                    tc.id
+                };
+                let arguments = if !tc.arguments_raw.trim().is_empty() {
+                    serde_json::from_str(&tc.arguments_raw).unwrap_or_else(|_| json!({}))
+                } else {
+                    tc.initial_arguments.unwrap_or_else(|| json!({}))
+                };
+                AiToolCall {
+                    id,
+                    name: tc.name,
+                    arguments,
+                }
+            })
+            .collect();
+
         ChatCompletionResponse {
             content: self.content,
             tokens_in: self.tokens_in,
             tokens_out: self.tokens_out,
             model: self.model,
+            tool_calls,
+            stop_reason: self.stop_reason,
         }
     }
 }
@@ -1603,19 +2044,72 @@ fn process_anthropic_sse_line(
                 }
             }
         }
+        "content_block_start" => {
+            let block_idx = parsed.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if let Some(cb) = parsed.get("content_block") {
+                if cb.get("type").and_then(Value::as_str) == Some("tool_use") {
+                    let id = cb
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let name = cb
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let initial_arguments = cb
+                        .get("input")
+                        .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()))
+                        .cloned();
+                    acc.tool_blocks.push((
+                        block_idx,
+                        PartialToolCallAcc {
+                            id,
+                            name,
+                            arguments_raw: String::new(),
+                            initial_arguments,
+                        },
+                    ));
+                }
+            }
+        }
         "content_block_delta" => {
+            let block_idx = parsed.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
             if let Some(delta) = parsed.get("delta") {
-                if delta.get("type").and_then(Value::as_str) == Some("text_delta") {
-                    if let Some(text) = delta.get("text").and_then(Value::as_str) {
-                        if !text.is_empty() {
-                            acc.content.push_str(text);
-                            let _ = on_delta.send(text.to_string());
+                match delta.get("type").and_then(Value::as_str) {
+                    Some("text_delta") => {
+                        if let Some(text) = delta.get("text").and_then(Value::as_str) {
+                            if !text.is_empty() {
+                                acc.content.push_str(text);
+                                let _ = on_delta.send(text.to_string());
+                            }
                         }
                     }
+                    Some("input_json_delta") => {
+                        if let Some(part) = delta.get("partial_json").and_then(Value::as_str) {
+                            if let Some((_, tc)) = acc
+                                .tool_blocks
+                                .iter_mut()
+                                .rev()
+                                .find(|(idx, _)| *idx == block_idx)
+                            {
+                                tc.arguments_raw.push_str(part);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
         "message_delta" => {
+            if let Some(stop) = parsed
+                .get("delta")
+                .and_then(|d| d.get("stop_reason"))
+                .and_then(Value::as_str)
+            {
+                acc.stop_reason = Some(stop.to_string());
+            }
             if let Some(out_tok) = parsed
                 .get("usage")
                 .and_then(|u| u.get("output_tokens"))
@@ -1681,6 +2175,8 @@ struct OllamaNdjsonAccumulator {
     tokens_in: u32,
     tokens_out: u32,
     model: String,
+    tool_calls: Vec<AiToolCall>,
+    stop_reason: Option<String>,
 }
 
 impl OllamaNdjsonAccumulator {
@@ -1690,6 +2186,8 @@ impl OllamaNdjsonAccumulator {
             tokens_in: self.tokens_in,
             tokens_out: self.tokens_out,
             model: self.model,
+            tool_calls: self.tool_calls,
+            stop_reason: self.stop_reason,
         }
     }
 }
@@ -1715,17 +2213,44 @@ fn process_ollama_ndjson_line(
     if let Some(model) = parsed.get("model").and_then(Value::as_str) {
         acc.model = model.to_string();
     }
-    if let Some(delta) = parsed
-        .get("message")
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_str)
-    {
-        if !delta.is_empty() {
-            acc.content.push_str(delta);
-            let _ = on_delta.send(delta.to_string());
+    if let Some(msg) = parsed.get("message") {
+        if let Some(delta) = msg.get("content").and_then(Value::as_str) {
+            if !delta.is_empty() {
+                acc.content.push_str(delta);
+                let _ = on_delta.send(delta.to_string());
+            }
+        }
+        if let Some(tc_arr) = msg.get("tool_calls").and_then(Value::as_array) {
+            for item in tc_arr {
+                if let Some(func) = item.get("function") {
+                    if let Some(name) = func
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        let next_idx = acc.tool_calls.len();
+                        let id = item
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("ollama_call_{next_idx}"));
+                        let arguments = parse_tool_arguments_value(func.get("arguments"));
+                        acc.tool_calls.push(AiToolCall {
+                            id,
+                            name: name.to_string(),
+                            arguments,
+                        });
+                    }
+                }
+            }
         }
     }
     if parsed.get("done").and_then(Value::as_bool) == Some(true) {
+        if let Some(reason) = parsed.get("done_reason").and_then(Value::as_str) {
+            acc.stop_reason = Some(reason.to_string());
+        }
         if let Some(in_tok) = parsed.get("prompt_eval_count").and_then(Value::as_u64) {
             acc.tokens_in = in_tok as u32;
         }
@@ -1858,6 +2383,7 @@ mod tests {
             temperature: Some(0.2),
             max_tokens: Some(512),
             json_mode: true,
+            tools: Vec::new(),
         };
 
         let oa = build_openai_chat_payload(&openai_slot("http://localhost".into()), &req, true);
@@ -1975,6 +2501,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             json_mode: false,
+            tools: Vec::new(),
         };
         assert!(matches!(
             client.complete_chat(&disabled, None, req.clone()).await,
@@ -2033,6 +2560,7 @@ mod tests {
             temperature: Some(0.5),
             max_tokens: Some(64),
             json_mode: false,
+            tools: Vec::new(),
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let streamed = client
@@ -2078,6 +2606,7 @@ mod tests {
                     temperature: None,
                     max_tokens: Some(128),
                     json_mode: false,
+                    tools: Vec::new(),
                 },
                 tx_a,
             )
@@ -2132,6 +2661,7 @@ mod tests {
                     temperature: None,
                     max_tokens: None,
                     json_mode: true,
+                    tools: Vec::new(),
                 },
                 tx_o,
             )
@@ -2192,6 +2722,7 @@ mod tests {
             temperature: None,
             max_tokens: Some(32),
             json_mode: false,
+            tools: Vec::new(),
         };
 
         let oa_res = client
@@ -2219,5 +2750,73 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ol_vecs, vec![vec![0.5, 0.5], vec![0.1, 0.9]]);
+    }
+
+    #[test]
+    fn tool_calling_payloads_and_streams_roundtrip_across_providers() {
+        let tool_decl = AiToolDeclaration {
+            name: "vault_search".to_string(),
+            description: "Search notes".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": { "query": { "type": "string" } },
+                "required": ["query"]
+            }),
+        };
+        let tc = AiToolCall {
+            id: "call_1".to_string(),
+            name: "vault_search".to_string(),
+            arguments: json!({ "query": "Ambra" }),
+        };
+        let req = ChatCompletionRequest {
+            slot: AiSlotKind::Chat,
+            messages: vec![
+                ChatMessageInput::text("user", "search Ambra"),
+                ChatMessageInput::assistant_tool_calls("", vec![tc.clone()]),
+                ChatMessageInput::tool_result("call_1", "vault_search", "Found Welcome.md"),
+            ],
+            temperature: Some(0.2),
+            max_tokens: Some(256),
+            json_mode: true,
+            tools: vec![tool_decl],
+        };
+
+        let oa = build_openai_chat_payload(&openai_slot("http://localhost".into()), &req, false);
+        assert_eq!(oa["tools"][0]["function"]["name"], "vault_search");
+        assert!(oa.get("response_format").is_none());
+        assert_eq!(oa["messages"][1]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(oa["messages"][2]["role"], "tool");
+
+        let ant =
+            build_anthropic_chat_payload(&anthropic_slot("http://localhost".into()), &req, false);
+        assert_eq!(ant["tools"][0]["name"], "vault_search");
+        assert_eq!(ant["messages"][1]["content"][0]["type"], "tool_use");
+        assert_eq!(ant["messages"][2]["content"][0]["type"], "tool_result");
+
+        let ol = build_ollama_chat_payload(&ollama_slot("http://localhost".into()), &req, false);
+        assert_eq!(ol["tools"][0]["function"]["name"], "vault_search");
+        assert!(ol.get("format").is_none());
+        assert_eq!(ol["messages"][2]["tool_name"], "vault_search");
+
+        // Streamed OpenAI tool_calls delta
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut oa_acc = OpenAiSseAccumulator::default();
+        process_openai_sse_line(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_9\",\"function\":{\"name\":\"vault_search\",\"arguments\":\"{\\\"query\\\":\"}}]}}]}",
+            &mut oa_acc,
+            &tx,
+        )
+        .unwrap();
+        process_openai_sse_line(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"Pi\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+            &mut oa_acc,
+            &tx,
+        )
+        .unwrap();
+        let oa_resp = oa_acc.into_response();
+        assert_eq!(oa_resp.tool_calls.len(), 1);
+        assert_eq!(oa_resp.tool_calls[0].id, "call_9");
+        assert_eq!(oa_resp.tool_calls[0].arguments["query"], "Pi");
+        assert_eq!(oa_resp.stop_reason.as_deref(), Some("tool_calls"));
     }
 }

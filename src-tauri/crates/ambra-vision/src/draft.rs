@@ -53,6 +53,7 @@ pub async fn generate_evening_diary_draft(
                 temperature: Some(0.4),
                 max_tokens: Some(900),
                 json_mode: false,
+                tools: Vec::new(),
             };
 
             if let Ok(resp) = ai_client.complete_chat(slot, api_key, req).await {

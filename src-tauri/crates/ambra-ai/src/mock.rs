@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
 use crate::client::{
-    AiClient, ChatCompletionRequest, ChatCompletionResponse, ConnectionTestResult, OllamaModelInfo,
+    AiClient, AiToolCall, ChatCompletionRequest, ChatCompletionResponse, ConnectionTestResult,
+    OllamaModelInfo,
 };
 
 pub const DEFAULT_MOCK_EMBEDDING_DIM: usize = 64;
@@ -128,6 +129,25 @@ impl MockAiClient {
             tokens_out: text.chars().count() as u32,
             content: text,
             model,
+            tool_calls: Vec::new(),
+            stop_reason: Some("stop".to_string()),
+        }));
+    }
+
+    pub fn enqueue_tool_calls(&self, content: impl Into<String>, tool_calls: Vec<AiToolCall>) {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let text = content.into();
+        let model = guard.default_model.clone();
+        guard.queued_responses.push_back(Ok(ChatCompletionResponse {
+            tokens_in: 12,
+            tokens_out: (text.chars().count() + 16) as u32,
+            content: text,
+            model,
+            tool_calls,
+            stop_reason: Some("tool_calls".to_string()),
         }));
     }
 
@@ -325,6 +345,8 @@ impl AiClient for MockAiClient {
             tokens_in,
             tokens_out,
             model,
+            tool_calls: Vec::new(),
+            stop_reason: Some("stop".to_string()),
         })
     }
 
@@ -487,6 +509,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             json_mode: false,
+            tools: Vec::new(),
         };
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -564,6 +587,7 @@ mod tests {
             temperature: None,
             max_tokens: None,
             json_mode: false,
+            tools: Vec::new(),
         };
         assert!(matches!(
             mock.complete_chat(&disabled, None, req).await,

@@ -4,6 +4,7 @@ members = [
     "crates/ambra-db",
     "crates/ambra-vault",
     "crates/ambra-ai",
+    "crates/ambra-pi-agent",
     "crates/ambra-memory",
     "crates/ambra-vision",
     "crates/ambra-companion",
@@ -21,6 +22,7 @@ ambra-core = { path = "crates/ambra-core" }
 ambra-db = { path = "crates/ambra-db" }
 ambra-vault = { path = "crates/ambra-vault" }
 ambra-ai = { path = "crates/ambra-ai" }
+ambra-pi-agent = { path = "crates/ambra-pi-agent" }
 ambra-memory = { path = "crates/ambra-memory" }
 ambra-vision = { path = "crates/ambra-vision" }
 ambra-companion = { path = "crates/ambra-companion" }
@@ -69,6 +71,7 @@ ambra-core = { workspace = true }
 ambra-db = { workspace = true }
 ambra-vault = { workspace = true }
 ambra-ai = { workspace = true }
+ambra-pi-agent = { workspace = true }
 ambra-memory = { workspace = true }
 ambra-vision = { workspace = true }
 ambra-companion = { workspace = true }
