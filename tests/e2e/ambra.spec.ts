@@ -45,12 +45,31 @@ async function installTauriMock(page: Page, options: MockSetupOptions = {}) {
       "Notes/TargetNote.md":
         "# TargetNote\n\nInitial target body.",
     };
+    let customThemes: Array<{
+      manifest: {
+        schema: number;
+        id: string;
+        name: string;
+        author: string;
+        version: string;
+        base: "light" | "dark";
+        tokens: Record<string, string>;
+        background?: { image: string; opacity: number; blur: number; fit: "cover" | "contain" } | null;
+        css?: string | null;
+      };
+      dir: string;
+      backgroundPath: string | null;
+    }> = [];
+    const customThemeCss: Record<string, string> = {};
+    const customPets: unknown[] = [];
 
     let config = {
       vaultPath:
         opts.vaultPath !== undefined ? opts.vaultPath : "D:/AmbraE2EVault",
       recentVaults: ["D:/AmbraE2EVault"],
       theme: "light",
+      customThemeId: null as string | null,
+      petCharacterId: null as string | null,
       language: "zh-CN",
       onboardingCompleted: opts.onboardingCompleted ?? true,
       launchOnStartup: false,
@@ -577,6 +596,44 @@ async function installTauriMock(page: Page, options: MockSetupOptions = {}) {
           emitMockEvent("screen:status-changed", screenStatus);
           return screenStatus;
         }
+        case "theme_list":
+          return customThemes;
+        case "theme_save": {
+          const manifest = args.manifest as {
+            schema: number;
+            id: string;
+            name: string;
+            author: string;
+            version: string;
+            base: "light" | "dark";
+            tokens: Record<string, string>;
+            background?: { image: string; opacity: number; blur: number; fit: "cover" | "contain" } | null;
+            css?: string | null;
+          };
+          const id = manifest.id || "my-custom-theme";
+          const pack = {
+            manifest: { ...manifest, id },
+            dir: `D:/AmbraAppData/themes/${id}`,
+            backgroundPath: null,
+          };
+          customThemes = [...customThemes.filter((t) => t.manifest.id !== id), pack];
+          customThemeCss[id] = String(args.css ?? "");
+          return pack;
+        }
+        case "theme_read_css":
+          return customThemeCss[String(args.id ?? "")] ?? "";
+        case "theme_delete": {
+          const id = String(args.id ?? "");
+          customThemes = customThemes.filter((t) => t.manifest.id !== id);
+          return true;
+        }
+        case "pet_list":
+          return customPets;
+        case "pet_apply": {
+          config = { ...config, petCharacterId: (args.id as string | null) ?? null };
+          emitMockEvent("pet:character-changed", { id: config.petCharacterId });
+          return config;
+        }
         default:
           return null;
       }
@@ -818,7 +875,7 @@ test.describe("Ambra Desktop UI E2E", () => {
     );
   });
 
-  test("5. Anime Sakura Theme, Spacious Editor Format Ribbon & Interactive Desktop Pet", async ({
+  test("5. Custom Theme Designer, Basketball Trainee Desktop Pet & Spacious Editor Format Ribbon", async ({
     page,
   }) => {
     await installTauriMock(page, { onboardingCompleted: true });
@@ -827,20 +884,30 @@ test.describe("Ambra Desktop UI E2E", () => {
     const workbench = page.getByTestId("ambra-workbench");
     await expect(workbench).toHaveAttribute("data-theme", "light");
 
-    // Activate Anime Theme (次元樱珀)
-    await page.getByRole("button", { name: "切换动漫主题" }).click();
-    await expect(workbench).toHaveAttribute("data-theme", "anime");
+    // Open Appearance & Theme settings from the Left Wing palette button and create a custom dark theme
+    await page.getByRole("button", { name: "外观与主题" }).click();
+    await expect(page.getByTestId("appearance-theme-panel")).toBeVisible();
+    await page.getByLabel("主题名称").fill("深海琥珀");
+    await page.getByLabel("明暗基底").selectOption("dark");
+    await page.getByRole("button", { name: "保存并应用" }).click();
+    await expect(workbench).toHaveAttribute("data-theme", "dark");
 
-    // Verify Anime Desktop Pet (琥珀酱) is visible & interactive
+    // Switch back to Editor and wake up the built-in basketball trainee desktop pet (练习生阿坤)
+    await page.getByRole("button", { name: "工作台笔记" }).click();
+    await page.getByRole("button", { name: "唤醒桌宠" }).click();
     const pet = page.getByTestId("desktop-pet-widget");
     await expect(pet).toBeVisible();
-    await page.getByRole("button", { name: "摸摸琥珀酱的头" }).click();
-    await expect(page.getByTestId("ambra-anime-avatar")).toHaveAttribute(
+    await page.getByRole("button", { name: "摸头打气" }).click();
+    await expect(page.getByTestId("ambra-builtin-avatar")).toHaveAttribute(
       "data-emotion",
       "happy",
     );
+    await expect(page.getByTestId("mascot-basketball")).toHaveAttribute(
+      "data-anim",
+      "is-spin",
+    );
 
-    // Minimize pet back to chibi badge, then open a note and verify spacious wide measure & format ribbon
+    // Minimize pet back to badge, then open a note and verify spacious wide measure & format ribbon
     await page.getByRole("button", { name: "最小化桌宠" }).click();
     await expect(page.getByTestId("desktop-pet-minimized")).toBeVisible();
 

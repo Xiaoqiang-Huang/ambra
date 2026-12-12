@@ -11,7 +11,8 @@ export type AmbraErrorCode =
   | "BudgetExceeded"
   | "ScreenSenseConsentRequired"
   | "ScreenCaptureUnavailable"
-  | "Validation";
+  | "Validation"
+  | "PackIo";
 
 export interface AmbraError {
   code: AmbraErrorCode | string;
@@ -20,7 +21,7 @@ export interface AmbraError {
 
 /* ---------- Settings & AI Configuration ---------- */
 
-export type ThemeMode = "light" | "dark" | "anime" | "system";
+export type ThemeMode = "light" | "dark" | "system" | "custom";
 export type LanguageCode = "zh-CN" | "en-US";
 export type AiProviderKind = "openai" | "anthropic" | "ollama" | "disabled";
 export type AiSlotName = "chat" | "background" | "vision" | "embedding";
@@ -91,6 +92,10 @@ export interface AppConfig {
   vaultPath: string | null;
   recentVaults: string[];
   theme: ThemeMode;
+  /** Installed custom theme pack id (used when `theme === "custom"`). */
+  customThemeId?: string | null;
+  /** Installed desktop-pet character pack id (`null` = built-in character). */
+  petCharacterId?: string | null;
   language: LanguageCode;
   onboardingCompleted: boolean;
   launchOnStartup: boolean;
@@ -102,6 +107,93 @@ export interface AppConfig {
   budgets: BudgetsConfig;
   browserBridge: BrowserBridgeConfig;
   memory: MemoryConfig;
+}
+
+/* ---------- Customization Packs (Themes & Desktop-Pet Characters) ---------- */
+
+export type ThemeBase = "light" | "dark";
+export type BackgroundFit = "cover" | "contain";
+
+export interface ThemeBackground {
+  image: string;
+  opacity: number;
+  blur: number;
+  fit: BackgroundFit;
+}
+
+export interface ThemeManifest {
+  schema: number;
+  id: string;
+  name: string;
+  author: string;
+  version: string;
+  base: ThemeBase;
+  tokens: Record<string, string>;
+  background?: ThemeBackground | null;
+  css?: string | null;
+}
+
+export interface ThemePackDto {
+  manifest: ThemeManifest;
+  dir: string;
+  backgroundPath: string | null;
+}
+
+export type PetRenderer = "sprite" | "live2d";
+
+export interface PetEffects {
+  hologram: boolean;
+  float: boolean;
+}
+
+export interface PetLines {
+  greeting: string[];
+  idle: string[];
+  pat: string[];
+  poke: string[];
+}
+
+export interface PetManifest {
+  schema: number;
+  id: string;
+  name: string;
+  author: string;
+  version: string;
+  renderer: PetRenderer;
+  sprite?: {
+    states: Record<string, string>;
+    width: number;
+    height: number;
+  } | null;
+  live2d?: { model: string; scale: number } | null;
+  effects?: PetEffects | null;
+  lines?: Partial<PetLines> | null;
+}
+
+export interface PetPackDto {
+  manifest: PetManifest;
+  dir: string;
+  statePaths: Record<string, string>;
+  modelPath: string | null;
+}
+
+export interface PetCreateRequest {
+  name: string;
+  author?: string;
+  states: Record<string, string>;
+  effects: PetEffects;
+  lines?: Partial<PetLines>;
+}
+
+export type CustomizationDirKind = "themes" | "pets" | "templates";
+
+export interface ThemeChangedEvent {
+  theme: ThemeMode;
+  customThemeId: string | null;
+}
+
+export interface PetCharacterChangedEvent {
+  characterId: string | null;
 }
 
 export type DeepPartial<T> = {
@@ -553,6 +645,8 @@ export interface PetExpressEvent {
 }
 
 export interface AmbraEventMap {
+  "theme:changed": ThemeChangedEvent;
+  "pet:character-changed": PetCharacterChangedEvent;
   "vault:index-updated": VaultIndexUpdatedEvent;
   "chat:turn-delta": ChatTurnDeltaEvent;
   "chat:turn-complete": AssistantTurnPayload;

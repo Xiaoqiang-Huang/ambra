@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "deep-sea-crystal",
+  "name": "深海蓝晶 · Deep Sea Crystal",
+  "author": "Ambra Example",
+  "version": "1.0.0",
+  "base": "dark",
+  "tokens": {
+    "--lg-canvas": "#0B1420",
+    "--lg-paper": "#111D2C",
+    "--lg-paper-elevated": "#16263A",
+    "--lg-card-bg": "rgba(18, 32, 50, 0.88)",
+    "--lg-wing-bg": "rgba(12, 22, 36, 0.86)",
+    "--lg-ink": "#E6F1FF",
+    "--lg-muted": "#8FA6C2",
+    "--lg-hairline": "rgba(150, 200, 255, 0.10)",
+    "--lg-accent": "#3FB6FF",
+    "--lg-accent-bright": "#6CCBFF",
+    "--lg-accent-soft": "rgba(63, 182, 255, 0.16)",
+    "--lg-accent-ink": "#BFE6FF",
+    "--lg-nebula-a": "rgba(63, 182, 255, 0.14)",
+    "--lg-nebula-b": "rgba(80, 120, 255, 0.10)",
+    "--lg-user-bubble-bg": "#163A5C",
+    "--lg-user-bubble-ink": "#F2F8FF",
+    "--ambra-glow": "0 0 18px rgba(63, 182, 255, 0.35)"
+  },
+  "css": "theme.css"
+}

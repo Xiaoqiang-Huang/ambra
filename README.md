@@ -27,10 +27,10 @@ Ambra（琥珀）是一款面向个人用户的**独立开源本地优先桌面�
 - **混合召回与双时间轴演化**：结合 `sqlite-vec` 向量 KNN 与 `FTS5 BM25`（RRF `k=60` 融合）、ACT-R 激活衰减以及 `boundary` 红线记忆置顶；新旧事实冲突时采用四时间戳（`valid_at` / `invalid_at` / `created_at` / `expired_at`）链式演化而非覆盖删除。
 - **L2 人工审校与不可逆墓碑**：低置信度与心理模式条目先进入 L2 候选池等待确认；被拒绝或显式遗忘（Forget）的条目写入 `memory_tombstones` 永久拦截，杜绝后续自动提取“诈尸回流”。支持导出只读镜像 `Ambra/Self-Overview.md` 与旧版 Vault / 日记导入。
 
-### 3. 基于开源 Pi 引擎的智能体、4 角色内在议会与互动动漫桌宠
+### 3. 基于开源 Pi 引擎的智能体、4 角色内在议会、自定义主题与互动桌宠
 - **开源 Pi Agent 核心引擎（`ambra-pi-agent`，基于 MIT 开源项目 `earendil-works/pi`）**：支持嵌套 `agentLoop`（并行/串行工具执行、`beforeToolCall` 隐私红线拦截、截断安全保护、实时 `steering` 插话纠偏与 `followUp` 追问队列，以及可选外部 `pi --mode rpc` 桥接），内置 7 个本地安全工具（`vault_search`、`vault_read`、`vault_write_note`、`memory_recall`、`memory_stage_candidate`、`open_loop_create`、`pet_express`）。
-- **三档关系模式与三套主题外观**：支持 `twin`（清醒分身 · 默认）、`companion`（温暖伙伴）、`intimate`（深度亲密）三档关系模式，以及 **暖羊皮纸（Light）**、**黑曜石树脂（Dark）**、**次元樱珀（Anime 动漫赛璐璐）** 三套视觉主题。
-- **互动动漫桌宠「琥珀酱」与开源 `l2d` Live2D 引擎**：内置零延迟 60fps 视线追踪互动立绘「琥珀酱」，并集成 MIT 开源 `l2d`（`hacxy/l2d`，兼容 Cubism 2/3/4/5 `.model3.json`）模型加载；支持工作台停靠与**独立透明置顶 Windows 桌面桌宠窗口**，实时联动 Pi Agent 工具状态、L2 记忆候选提醒、25 分钟专注番茄钟（一键写入今日日记）、摸头/戳脸羁绊等级、快聊与闪念速记。
+- **三档关系模式与可扩展自定义主题系统**：支持 `twin`（清醒分身 · 默认）、`companion`（温暖伙伴）、`intimate`（深度亲密）三档关系模式；内置 **暖羊皮纸（Light）**、**黑曜石（Dark）** 与跟随系统，并提供「外观与主题」内置**主题设计器**（颜色变量、背景图透明度/模糊、安全过滤额外 CSS、实时预览）与本地主题包文件夹导入（详见 [docs/customization/THEMES.md](./docs/customization/THEMES.md)）。
+- **可自定义互动桌宠与开源 `l2d` Live2D 引擎**：内置全身动态篮球练习生原创矢量桌宠「练习生阿坤」，支持工作台停靠与**独立透明置顶 Windows 桌面桌宠窗口**，同时支持用户通过「桌宠角色」制作器或角色包文件夹导入自己的静态/动图（PNG / GIF / WebP / APNG，可选全息投影与悬浮动效）或本地 Live2D（`.model3.json`）模型（详见 [docs/customization/PET_CHARACTERS.md](./docs/customization/PET_CHARACTERS.md)）。
 - **Valence–Arousal 情绪基调与自然多气泡节奏**：内心独白（Inner Thought）可折叠隔离；回复通过 `BubbleDispatcher` 按自然打字节奏分段送达，用户中途插话会立即停止后续气泡并把未读气泡（`interruptedUnreadBubbles`）转入下轮上下文。
 - **4 角色内在议会圆桌（Inner Council）**：遇到复杂取舍或心理内耗时，自动或手动触发 **经历与记忆 / 心理映照 / 项目与知识 / 盲区审视** 四角色两轮黑板推演，并支持实时插话与严格引用清洗。
 - **心流保护主动心跳 & 全局快速捕获**：Rust 后台每 15 分钟零 Token 预检；当检测到处于高专注心流（`focus_score >= 75` 且无卡点）或夜间免打扰时段时自动静音；配合系统托盘与全局快捷键 `Ctrl+Shift+Space` 随时呼出无边框 Quick Capture 胶囊记录闪念。
@@ -67,7 +67,7 @@ flowchart TB
 
 | 层级 | 模块 / Crate | 核心职责 |
 | :--- | :--- | :--- |
-| **前端界面** | `src/` (`React 19`, `Zustand`, `CodeMirror 6`, `l2d`) | Light / Dark / Anime 三主题、宽幅无挤压编辑器（快捷排版栏 + `/` 斜杠菜单 + 专注模式）、五维记忆图谱、时间轴、陪伴舱与互动动漫桌宠 |
+| **前端界面** | `src/` (`React 19`, `Zustand`, `CodeMirror 6`, `l2d`) | Light / Dark / Custom 自定义主题设计器、宽幅无挤压编辑器（快捷排版栏 + `/` 斜杠菜单 + 专注模式）、五维记忆图谱、时间轴、陪伴舱与可自定义互动桌宠 |
 | **宿主壳层** | `src-tauri/src/` | 单实例守护、系统托盘、透明置顶桌宠窗口、`DbWriteActor`、Tokio 后台调度器、OS Keyring、本地 HTTP Bridge |
 | **Layer 2** | `ambra-memory`, `ambra-vision`, `ambra-companion` | 5D 混合召回与双时间轴演化、抓前隐私过滤与 2×2 拼图、7 工具 Pi Agent 编排/情绪状态机/内在议会/主动脉冲 |
 | **Layer 1** | `ambra-vault`, `ambra-db`, `ambra-ai`, `ambra-pi-agent` | 原子读写与双链重写、`SQLite WAL + sqlite-vec + FTS5`、多模型原生工具调用与开源 Pi `agentLoop` 核心引擎 |

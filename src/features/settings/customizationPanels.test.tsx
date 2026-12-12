@@ -1,0 +1,313 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockInvoke = vi.fn();
+const mockOpenDialog = vi.fn();
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => mockInvoke(...args),
+  convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: (...args: unknown[]) => mockOpenDialog(...args),
+}));
+
+import type { PetPackDto, ThemePackDto } from "../../lib/types";
+import { usePetStore } from "../../stores/petStore";
+import { useThemeStore } from "../../stores/themeStore";
+import { SpritePet } from "../pet/SpritePet";
+import { AppearanceThemePanel } from "./AppearanceThemePanel";
+import { PetCharacterPanel } from "./PetCharacterPanel";
+
+const SAMPLE_THEME: ThemePackDto = {
+  manifest: {
+    schema: 1,
+    id: "aurora-night",
+    name: "极光暗夜",
+    author: "Ambra User",
+    version: "1.0.0",
+    base: "dark",
+    tokens: {
+      "--lg-canvas": "#0B1020",
+      "--lg-paper": "#121A2E",
+      "--lg-accent": "#38BDF8",
+      "--lg-ink": "#F8FAFC",
+    },
+    background: { image: "bg.png", opacity: 0.4, blur: 6, fit: "cover" },
+    css: "theme.css",
+  },
+  dir: "D:/AppData/Ambra/themes/aurora-night",
+  backgroundPath: "D:/AppData/Ambra/themes/aurora-night/bg.png",
+};
+
+const SAMPLE_PET: PetPackDto = {
+  manifest: {
+    schema: 1,
+    id: "my-mascot",
+    name: "小恐龙",
+    author: "Tester",
+    version: "1.0.0",
+    renderer: "sprite",
+    sprite: { states: { idle: "idle.gif", happy: "happy.gif" }, width: 180, height: 180 },
+    effects: { hologram: true, float: true },
+    lines: { greeting: ["你好呀！"] },
+  },
+  dir: "D:/AppData/Ambra/pets/my-mascot",
+  statePaths: {
+    idle: "D:/AppData/Ambra/pets/my-mascot/idle.gif",
+    happy: "D:/AppData/Ambra/pets/my-mascot/happy.gif",
+  },
+  modelPath: null,
+};
+
+describe("AppearanceThemePanel, PetCharacterPanel & SpritePet", () => {
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    mockOpenDialog.mockReset();
+    useThemeStore.getState().reset();
+    usePetStore.getState().reset();
+  });
+
+  it("manages themes, edits, deletes, imports, templates, and runs theme designer with live preview", async () => {
+    let themes: ThemePackDto[] = [SAMPLE_THEME];
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "theme_list") return themes;
+      if (cmd === "theme_read_css") return ".ambra-workbench { letter-spacing: 0.01em; }";
+      if (cmd === "settings_update") return { theme: "custom", customThemeId: "my-theme" };
+      if (cmd === "theme_install_from_dir") {
+        const installed: ThemePackDto = {
+          ...SAMPLE_THEME,
+          manifest: { ...SAMPLE_THEME.manifest, id: "imported-pack", name: "导入主题" },
+        };
+        themes = [...themes, installed];
+        return installed;
+      }
+      if (cmd === "theme_write_template") return "D:/AppData/Ambra/themes/sample-amber-dusk";
+      if (cmd === "theme_save") {
+        const saved: ThemePackDto = {
+          ...SAMPLE_THEME,
+          manifest: {
+            ...(args?.manifest as ThemePackDto["manifest"]),
+            id: "my-theme",
+          },
+        };
+        themes = [...themes.filter((t) => t.manifest.id !== "my-theme"), saved];
+        return saved;
+      }
+      if (cmd === "theme_delete") {
+        themes = themes.filter((t) => t.manifest.id !== args?.id);
+        return true;
+      }
+      if (cmd === "customization_open_dir") return true;
+      return null;
+    });
+
+    render(<AppearanceThemePanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("theme-card-aurora-night")).toBeInTheDocument(),
+    );
+
+    // Apply builtin dark and custom theme
+    fireEvent.click(screen.getByTestId("theme-card-dark").querySelector("button")!);
+    await waitFor(() => expect(useThemeStore.getState().mode).toBe("dark"));
+
+    fireEvent.click(screen.getByTestId("theme-card-aurora-night").querySelector("button")!);
+    await waitFor(() => expect(useThemeStore.getState().customThemeId).toBe("aurora-night"));
+
+    // Edit existing custom theme, then reset to new design
+    fireEvent.click(screen.getByLabelText("编辑主题 极光暗夜"));
+    expect(screen.getByLabelText("主题名称")).toHaveValue("极光暗夜");
+    expect(screen.getByTestId("theme-bg-name")).toHaveTextContent("bg.png");
+    fireEvent.click(screen.getByText("新建主题"));
+    expect(screen.getByLabelText("主题名称")).toHaveValue("我的主题");
+
+    // Import theme directory, open dir, generate template
+    mockOpenDialog.mockResolvedValueOnce("D:/External/imported-pack");
+    fireEvent.click(screen.getByText("导入主题文件夹"));
+    await waitFor(() =>
+      expect(screen.getByTestId("theme-card-imported-pack")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByText("打开主题目录"));
+    fireEvent.click(screen.getByText("生成示例模板"));
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith("theme_write_template"),
+    );
+
+    // Two-step delete
+    fireEvent.click(screen.getByLabelText("删除主题 导入主题"));
+    expect(screen.getByText("确认删除")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("确认删除"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("theme-card-imported-pack")).toBeNull(),
+    );
+
+    // Designer: base change, color change, background image + sliders + remove, CSS, live preview, save
+    fireEvent.change(screen.getByLabelText("主题名称"), { target: { value: "深蓝夜航" } });
+    fireEvent.change(screen.getByLabelText("明暗基底"), { target: { value: "dark" } });
+    fireEvent.change(screen.getByLabelText("颜色 强调色"), { target: { value: "#38bdf8" } });
+
+    mockOpenDialog.mockResolvedValueOnce("D:/Pictures/space.png");
+    fireEvent.click(screen.getByText("选择背景图"));
+    await waitFor(() => expect(screen.getByTestId("theme-bg-name")).toHaveTextContent("space.png"));
+    fireEvent.change(screen.getByLabelText("背景不透明度"), { target: { value: "0.5" } });
+    fireEvent.change(screen.getByLabelText("背景模糊"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("背景填充方式"), { target: { value: "contain" } });
+
+    fireEvent.change(screen.getByLabelText("额外 CSS"), {
+      target: { value: ".ambra-brand-mark { border-radius: 50%; }" },
+    });
+    fireEvent.click(screen.getByLabelText("实时预览到整个界面"));
+    expect(useThemeStore.getState().preview).not.toBeNull();
+    fireEvent.click(screen.getByLabelText("实时预览到整个界面"));
+    expect(useThemeStore.getState().preview).toBeNull();
+
+    fireEvent.click(screen.getByText("移除"));
+    expect(screen.queryByTestId("theme-bg-name")).toBeNull();
+
+    // Validation when name is empty
+    fireEvent.change(screen.getByLabelText("主题名称"), { target: { value: "   " } });
+    fireEvent.click(screen.getByText("保存并应用"));
+    expect(mockInvoke).not.toHaveBeenCalledWith("theme_save", expect.anything());
+
+    // Valid save
+    fireEvent.change(screen.getByLabelText("主题名称"), { target: { value: "深蓝夜航" } });
+    fireEvent.click(screen.getByText("保存并应用"));
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "theme_save",
+        expect.objectContaining({
+          css: ".ambra-brand-mark { border-radius: 50%; }",
+        }),
+      ),
+    );
+  });
+
+  it("manages custom pet characters, validates/creates sprite packs, and renders SpritePet interactions", async () => {
+    let characters: PetPackDto[] = [SAMPLE_PET];
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "pet_list") return characters;
+      if (cmd === "pet_apply") return { petCharacterId: args?.id ?? null };
+      if (cmd === "pet_install_from_dir") {
+        const added: PetPackDto = {
+          ...SAMPLE_PET,
+          manifest: { ...SAMPLE_PET.manifest, id: "live2d-pack", name: "Live2D 角色", renderer: "live2d" },
+          statePaths: {},
+          modelPath: "D:/AppData/Ambra/pets/live2d-pack/model.model3.json",
+        };
+        characters = [...characters, added];
+        return added;
+      }
+      if (cmd === "pet_create_from_images") {
+        const created: PetPackDto = {
+          ...SAMPLE_PET,
+          manifest: { ...SAMPLE_PET.manifest, id: "maker-pet", name: "自定义精灵" },
+        };
+        characters = [...characters, created];
+        return created;
+      }
+      if (cmd === "pet_delete") {
+        characters = characters.filter((c) => c.manifest.id !== args?.id);
+        return true;
+      }
+      if (cmd === "pet_write_template") return "D:/AppData/Ambra/pets/sample-sprite-pet";
+      if (cmd === "customization_open_dir") return true;
+      return null;
+    });
+
+    render(<PetCharacterPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("pet-card-my-mascot")).toBeInTheDocument(),
+    );
+
+    // Apply custom character and switch back to built-in
+    fireEvent.click(screen.getByTestId("pet-card-my-mascot").querySelector("button")!);
+    await waitFor(() => expect(usePetStore.getState().characterId).toBe("my-mascot"));
+    fireEvent.click(screen.getByTestId("pet-card-builtin").querySelector("button")!);
+    await waitFor(() => expect(usePetStore.getState().characterId).toBeNull());
+
+    // Import, open dir, write template, two-step delete
+    mockOpenDialog.mockResolvedValueOnce("D:/External/live2d-pack");
+    fireEvent.click(screen.getByText("导入角色文件夹"));
+    await waitFor(() =>
+      expect(screen.getByTestId("pet-card-live2d-pack")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByText("打开角色目录"));
+    fireEvent.click(screen.getByText("生成示例模板"));
+    await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith("pet_write_template"));
+
+    fireEvent.click(screen.getByLabelText("删除角色 Live2D 角色"));
+    fireEvent.click(screen.getByText("确认删除"));
+    await waitFor(() => expect(screen.queryByTestId("pet-card-live2d-pack")).toBeNull());
+
+    // Character maker validation + image selection/removal + toggles + creation
+    fireEvent.click(screen.getByText("生成并使用角色"));
+    expect(mockInvoke).not.toHaveBeenCalledWith("pet_create_from_images", expect.anything());
+
+    fireEvent.change(screen.getByLabelText("角色名称"), { target: { value: "自定义精灵" } });
+    fireEvent.change(screen.getByLabelText("打招呼台词"), { target: { value: "你好呀主人！" } });
+    fireEvent.click(screen.getByText("生成并使用角色"));
+    expect(mockInvoke).not.toHaveBeenCalledWith("pet_create_from_images", expect.anything());
+
+    mockOpenDialog.mockResolvedValueOnce("D:/Sprites/idle.gif");
+    fireEvent.click(screen.getByLabelText("选择 待机（必需） 图片"));
+    await waitFor(() => expect(screen.getByText("idle.gif")).toBeInTheDocument());
+
+    mockOpenDialog.mockResolvedValueOnce("D:/Sprites/happy.gif");
+    fireEvent.click(screen.getByLabelText("选择 开心 图片"));
+    await waitFor(() => expect(screen.getByText("happy.gif")).toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText("移除 开心 图片"));
+    expect(screen.queryByText("happy.gif")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("全息效果"));
+    fireEvent.click(screen.getByLabelText("悬浮动画"));
+    fireEvent.click(screen.getByText("生成并使用角色"));
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "pet_create_from_images",
+        expect.objectContaining({
+          request: expect.objectContaining({
+            name: "自定义精灵",
+            effects: { hologram: true, float: false },
+          }),
+        }),
+      ),
+    );
+
+    // Direct SpritePet coverage (hologram + fallback to idle + keyboard + top/bottom clicks)
+    const onPat = vi.fn();
+    const onPoke = vi.fn();
+    render(
+      <SpritePet
+        character={SAMPLE_PET}
+        emotion="thinking"
+        motion="bounce"
+        onPatHead={onPat}
+        onPokeCheek={onPoke}
+      />,
+    );
+    const sprite = screen.getByTestId("sprite-pet");
+    expect(sprite).toHaveAttribute("data-hologram", "true");
+    expect(sprite.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("idle.gif"),
+    );
+    vi.spyOn(sprite, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 180,
+      right: 180,
+      width: 180,
+      height: 180,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(sprite, { clientY: 20 });
+    expect(onPat).toHaveBeenCalledTimes(1);
+    fireEvent.click(sprite, { clientY: 140 });
+    expect(onPoke).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(sprite, { key: "Enter" });
+    expect(onPat).toHaveBeenCalledTimes(2);
+  });
+});

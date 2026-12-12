@@ -1,6 +1,6 @@
 //! Built-in `PiTool` suite & privacy guard hooks connecting the open-source **Pi** agent loop
 //! (`ambra-pi-agent`) to Ambra's local Markdown Vault, 5D Persona Memory Palace, Open Loops,
-//! and interactive Anime Desktop Pet (`琥珀酱 / Ambra-chan`).
+//! and the interactive desktop pet (built-in character or a user-installed character pack).
 
 use std::sync::{Arc, Mutex};
 
@@ -704,7 +704,7 @@ impl PiTool for OpenLoopCreateTool {
     }
 }
 
-/// 7. `pet_express` — Animate and speak through the interactive Anime Desktop Pet (`琥珀酱`).
+/// 7. `pet_express` — Animate and speak through the interactive desktop pet (built-in or custom character).
 pub struct PetExpressTool {
     pub turn_id: String,
     pub pet_tx: Option<mpsc::UnboundedSender<PetExpressPayload>>,
@@ -716,10 +716,10 @@ impl PiTool for PetExpressTool {
         "pet_express"
     }
     fn label(&self) -> &str {
-        "联动桌面琥珀酱"
+        "联动桌宠"
     }
     fn description(&self) -> &str {
-        "Trigger an anime expression, motion, and short speech bubble on the user's Ambra-chan desktop pet."
+        "Trigger an expression, motion, and short speech bubble on the user's desktop pet (built-in or user-installed character)."
     }
     fn parameters_schema(&self) -> Value {
         json!({
@@ -728,7 +728,7 @@ impl PiTool for PetExpressTool {
                 "emotion": {
                     "type": "string",
                     "enum": ["idle", "happy", "thinking", "working", "shy", "focus", "sleepy"],
-                    "description": "Anime avatar expression"
+                    "description": "Pet expression / emotion state"
                 },
                 "bubble": { "type": "string", "description": "Short cute speech bubble text (<= 60 chars)" },
                 "action": {
@@ -747,8 +747,7 @@ impl PiTool for PetExpressTool {
         _on_update: Option<PiToolUpdateSender>,
     ) -> Result<PiToolResult, AmbraError> {
         let emotion = extract_string_arg(&args, "emotion").unwrap_or_else(|| "happy".to_string());
-        let bubble =
-            extract_string_arg(&args, "bubble").unwrap_or_else(|| "琥珀酱收到啦~".to_string());
+        let bubble = extract_string_arg(&args, "bubble").unwrap_or_else(|| "收到啦~".to_string());
         let action = extract_string_arg(&args, "action").unwrap_or_else(|| "sparkle".to_string());
 
         let payload = PetExpressPayload {

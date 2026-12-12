@@ -20,4 +20,6 @@ pub enum AmbraError {
     ScreenCaptureUnavailable(String),
     #[error("Invalid input: {0}")]
     Validation(String),
+    #[error("Customization pack I/O failed: {0}")]
+    PackIo(String),
 }

@@ -106,6 +106,9 @@ pub fn run() {
             }
 
             app.manage(app_state);
+            if let Some(state) = app.try_state::<AppState>() {
+                commands::customization::allow_pack_asset_scope(app.handle(), &state);
+            }
             tray::setup_tray(app)?;
             tray::register_global_capture_shortcut(app, &global_shortcut);
             Ok(())
@@ -165,6 +168,20 @@ pub fn run() {
             commands::screen::screen_purge_today,
             commands::screen::screen_generate_daily_draft,
             commands::screen::screen_add_blacklist_app,
+            commands::customization::theme_list,
+            commands::customization::theme_install_from_dir,
+            commands::customization::theme_save,
+            commands::customization::theme_delete,
+            commands::customization::theme_read_css,
+            commands::customization::theme_apply,
+            commands::customization::theme_write_template,
+            commands::customization::pet_list,
+            commands::customization::pet_install_from_dir,
+            commands::customization::pet_create_from_images,
+            commands::customization::pet_delete,
+            commands::customization::pet_apply,
+            commands::customization::pet_write_template,
+            commands::customization::customization_open_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ambra application");

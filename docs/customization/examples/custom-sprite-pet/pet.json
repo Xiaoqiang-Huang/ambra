@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "sample-sprite-pet",
+  "name": "示例图片桌宠",
+  "author": "YourName",
+  "version": "1.0.0",
+  "renderer": "sprite",
+  "sprite": {
+    "states": {
+      "idle": "idle.png",
+      "happy": "happy.png"
+    },
+    "width": 180,
+    "height": 180
+  },
+  "effects": {
+    "hologram": false,
+    "float": true
+  },
+  "lines": {
+    "greeting": ["嗨！替换目录里的图片后导入我吧！"]
+  }
+}

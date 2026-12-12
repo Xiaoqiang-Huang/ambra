@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "my-pet",
+  "name": "我的桌宠",
+  "author": "你的名字",
+  "version": "1.0.0",
+  "renderer": "sprite",
+  "sprite": {
+    "states": {
+      "idle": "idle.png",
+      "happy": "happy.gif",
+      "thinking": "thinking.png",
+      "sleepy": "sleepy.png"
+    },
+    "width": 180,
+    "height": 180
+  },
+  "effects": {
+    "hologram": false,
+    "float": true
+  },
+  "lines": {
+    "greeting": ["你好呀，今天也一起加油！"],
+    "idle": ["我在这里陪着你~"],
+    "pat": ["嘿嘿，被摸头了！"],
+    "poke": ["别戳啦~"]
+  }
+}

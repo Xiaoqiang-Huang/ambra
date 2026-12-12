@@ -1,0 +1,4 @@
+/* Example custom CSS for Ambra custom theme packs */
+.ambra-workbench .ambra-brand-mark {
+  box-shadow: 0 0 14px rgba(230, 155, 58, 0.35);
+}

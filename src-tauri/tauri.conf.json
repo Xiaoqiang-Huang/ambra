@@ -48,7 +48,11 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval' 'sha256-YSrAb8iIwZP/5DKDH/s4MXKZZ7IMyUSz3G3JYyi70q0='; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https://fastly.jsdelivr.net https://cdn.jsdelivr.net https://raw.githubusercontent.com https://model.oml2d.com; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* https://fastly.jsdelivr.net https://cdn.jsdelivr.net https://raw.githubusercontent.com https://model.oml2d.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$DATA/Ambra/themes/**", "$DATA/Ambra/pets/**"]
+      },
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval' 'sha256-YSrAb8iIwZP/5DKDH/s4MXKZZ7IMyUSz3G3JYyi70q0='; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https://fastly.jsdelivr.net https://cdn.jsdelivr.net https://raw.githubusercontent.com https://model.oml2d.com; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost http://127.0.0.1:* http://localhost:* https://fastly.jsdelivr.net https://cdn.jsdelivr.net https://raw.githubusercontent.com https://model.oml2d.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
     }
   },
   "bundle": {

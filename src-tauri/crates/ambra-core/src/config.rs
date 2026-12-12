@@ -12,10 +12,12 @@ pub const KEYRING_SERVICE: &str = "app.ambra.desktop";
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     #[default]
+    #[serde(alias = "anime")]
     Light,
     Dark,
-    Anime,
     System,
+    /// A user-installed theme pack referenced by `AppConfig::custom_theme_id`.
+    Custom,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -211,6 +213,10 @@ pub struct AppConfig {
     pub vault_path: Option<String>,
     pub recent_vaults: Vec<String>,
     pub theme: ThemeMode,
+    /// Installed custom theme pack id (used when `theme == Custom`).
+    pub custom_theme_id: Option<String>,
+    /// Installed desktop-pet character pack id (`None` = built-in character).
+    pub pet_character_id: Option<String>,
     pub language: LanguageCode,
     pub onboarding_completed: bool,
     pub launch_on_startup: bool,
@@ -230,6 +236,8 @@ impl Default for AppConfig {
             vault_path: None,
             recent_vaults: Vec::new(),
             theme: ThemeMode::Light,
+            custom_theme_id: None,
+            pet_character_id: None,
             language: LanguageCode::ZhCn,
             onboarding_completed: false,
             launch_on_startup: false,
@@ -272,6 +280,18 @@ impl AppConfig {
         }
         if self.screen_sense.enabled && self.screen_sense.consent_version.unwrap_or(0) < 1 {
             return Err(AmbraError::ScreenSenseConsentRequired);
+        }
+        for (label, id) in [
+            ("customThemeId", &self.custom_theme_id),
+            ("petCharacterId", &self.pet_character_id),
+        ] {
+            if let Some(id) = id {
+                if !crate::customization::is_valid_pack_id(id) {
+                    return Err(AmbraError::Validation(format!(
+                        "{label} '{id}' is not a valid pack id"
+                    )));
+                }
+            }
         }
         Ok(())
     }
@@ -392,6 +412,21 @@ impl AppPaths {
 
     pub fn screen_cache_dir(&self, vault_id: &str) -> PathBuf {
         self.screen_cache_root.join(vault_id)
+    }
+
+    /// Root folder of installed custom theme packs.
+    pub fn themes_dir(&self) -> PathBuf {
+        self.data_dir.join("themes")
+    }
+
+    /// Root folder of installed desktop-pet character packs.
+    pub fn pets_dir(&self) -> PathBuf {
+        self.data_dir.join("pets")
+    }
+
+    /// Folder where editable example packs are written.
+    pub fn customization_templates_dir(&self) -> PathBuf {
+        self.data_dir.join("templates")
     }
 }
 
@@ -524,6 +559,36 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.screen_sense.ring_max_mb, 512);
         assert!(cfg.screen_sense.enabled);
+    }
+
+    #[test]
+    fn legacy_anime_theme_maps_to_light_and_custom_ids_are_validated() {
+        let cfg: AppConfig =
+            serde_json::from_value(serde_json::json!({ "theme": "anime" })).unwrap();
+        assert_eq!(cfg.theme, ThemeMode::Light);
+        assert_eq!(cfg.custom_theme_id, None);
+        assert_eq!(cfg.pet_character_id, None);
+
+        let mut cfg = AppConfig::default();
+        cfg.apply_settings_patch(serde_json::json!({
+            "theme": "custom",
+            "customThemeId": "deep-sea",
+            "petCharacterId": "my-pet"
+        }))
+        .unwrap();
+        assert_eq!(cfg.theme, ThemeMode::Custom);
+        assert_eq!(cfg.custom_theme_id.as_deref(), Some("deep-sea"));
+        let json = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(json["theme"], "custom");
+        assert_eq!(json["petCharacterId"], "my-pet");
+
+        assert!(cfg
+            .apply_settings_patch(serde_json::json!({ "customThemeId": "../x" }))
+            .is_err());
+        let paths = AppPaths::resolve(Path::new("/x"), Path::new("/d"), Path::new("/l"));
+        assert!(paths.themes_dir().ends_with("themes"));
+        assert!(paths.pets_dir().ends_with("pets"));
+        assert!(paths.customization_templates_dir().ends_with("templates"));
     }
 
     #[test]
