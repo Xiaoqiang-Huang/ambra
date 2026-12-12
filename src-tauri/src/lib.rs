@@ -114,6 +114,15 @@ pub fn run() {
             commands::companion::companion_list_open_loops,
             commands::companion::companion_resolve_loop,
             commands::companion::quick_capture_save,
+            commands::screen::screen_get_status,
+            commands::screen::screen_enable_with_consent,
+            commands::screen::screen_disable,
+            commands::screen::screen_pause,
+            commands::screen::screen_get_timeline,
+            commands::screen::screen_delete_block,
+            commands::screen::screen_purge_today,
+            commands::screen::screen_generate_daily_draft,
+            commands::screen::screen_add_blacklist_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ambra application");

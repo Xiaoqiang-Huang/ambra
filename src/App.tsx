@@ -19,7 +19,8 @@ import { ChatCabin } from "./features/companion";
 import { MemoryWorkbench } from "./features/memory";
 import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
 import { QuickCaptureCapsule } from "./features/quick-capture";
-import { ModelSlotsPanel } from "./features/settings/ModelSlotsPanel";
+import { SettingsWorkbench } from "./features/settings";
+import { ActivityTimeline } from "./features/timeline";
 import {
   FileTree,
   GlobalSearch,
@@ -29,6 +30,7 @@ import {
 } from "./features/vault";
 import type { ScreenSenseStatusDto } from "./lib/types";
 import { useMemoryStore } from "./stores/memoryStore";
+import { useScreenSenseStore } from "./stores/screenSenseStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useVaultStore } from "./stores/vaultStore";
 import "./styles/luminous-glass.css";
@@ -143,7 +145,7 @@ export function App({
   onboardingCompleted: initialOnboardingCompleted,
   onCompleteOnboarding,
   autoBootstrap = false,
-  screenStatus = { enabled: false, state: "off" },
+  screenStatus,
   CenterViewSlot,
   RightCabinSlot,
   QuickCaptureRoute,
@@ -159,6 +161,7 @@ export function App({
   );
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const pendingCandidateCount = useMemoryStore((s) => s.pendingCount);
+  const storeScreenStatus = useScreenSenseStore((s) => s.status);
 
   const route = initialRoute ?? detectAppRoute();
 
@@ -169,6 +172,7 @@ export function App({
 
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    let unlistenScreen: (() => void) | undefined;
 
     const bootstrap = async () => {
       const cfg = await useSettingsStore.getState().loadSettings();
@@ -192,6 +196,20 @@ export function App({
       } else {
         unlisten = stop;
       }
+
+      const loadedScreenStatus = await useScreenSenseStore
+        .getState()
+        .loadStatus();
+      if (!cancelled && loadedScreenStatus) {
+        const stopScreen = await useScreenSenseStore
+          .getState()
+          .subscribeScreenEvents();
+        if (cancelled) {
+          stopScreen();
+        } else {
+          unlistenScreen = stopScreen;
+        }
+      }
     };
 
     void bootstrap();
@@ -199,6 +217,7 @@ export function App({
     return () => {
       cancelled = true;
       unlisten?.();
+      unlistenScreen?.();
     };
   }, [autoBootstrap, initialOnboardingCompleted, route]);
 
@@ -258,8 +277,10 @@ export function App({
   }
 
   const activeNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
-  const screenLabel = screenStatus.enabled
-    ? `屏幕感知 · ${screenStatus.state}`
+  const effectiveScreenStatus = screenStatus ??
+    storeScreenStatus ?? { enabled: false, state: "off" };
+  const screenLabel = effectiveScreenStatus.enabled
+    ? `屏幕感知 · ${effectiveScreenStatus.state}`
     : "屏幕感知已关闭";
 
   const renderCenterStage = () => {
@@ -269,7 +290,7 @@ export function App({
         return customSettings;
       }
       return (
-        <ModelSlotsPanel
+        <SettingsWorkbench
           theme={theme}
           onThemeChange={(nextTheme) => setTheme(nextTheme)}
         />
@@ -310,6 +331,20 @@ export function App({
           data-testid="default-center-paper"
         >
           <MemoryWorkbench />
+        </div>
+      );
+    }
+
+    if (activeTab === "timeline") {
+      return (
+        <div
+          className="ambra-timeline-tab-host"
+          data-testid="default-center-paper"
+        >
+          <ActivityTimeline
+            onOpenNote={() => setActiveTab("editor")}
+            onOpenSettings={() => setActiveTab("settings")}
+          />
         </div>
       );
     }
@@ -405,7 +440,7 @@ export function App({
               onClick={() => setActiveTab("timeline")}
             >
               <span
-                className={`ambra-status-dot is-${screenStatus.state}`}
+                className={`ambra-status-dot is-${effectiveScreenStatus.state}`}
                 aria-hidden="true"
               />
               <span className="ambra-status-text">{screenLabel}</span>
