@@ -132,6 +132,8 @@ pub fn run() {
             commands::companion::chat_get_messages,
             commands::companion::chat_send_message,
             commands::companion::chat_interject_roundtable,
+            commands::companion::chat_steer_turn,
+            commands::companion::chat_followup_turn,
             commands::companion::chat_cancel_turn,
             commands::companion::companion_get_state,
             commands::companion::companion_set_mode,

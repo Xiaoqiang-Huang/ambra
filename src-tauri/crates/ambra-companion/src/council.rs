@@ -12,6 +12,11 @@ use ambra_core::{AiProviderKind, AiSlotConfig, AmbraError};
 use ambra_db::repos::companion_repo::NewChatMessage;
 use ambra_db::DbHandle;
 use ambra_memory::recall::{format_recalled_memory_annotation, recall_hybrid_with_client};
+use ambra_pi_agent::{
+    run_pi_agent_loop, PiAgentEvent, PiAgentLoopConfig, PiExecutedToolRecord, PiQueue,
+    ToolExecutionMode, DEFAULT_PI_MAX_TURNS,
+};
+use ambra_vault::VaultEngine;
 use chrono::Utc;
 use regex::Regex;
 use tokio::sync::mpsc;
@@ -20,6 +25,9 @@ use crate::blackboard::{BlackboardEvidenceItem, EvidenceSourceKind, InnerMindBla
 use crate::cadence::{parse_structured_turn_output, StructuredTurnOutput};
 use crate::loops::{create_loops_from_drafts, list_and_expire_loops};
 use crate::mood::MoodSnapshot;
+use crate::pi_tools::{
+    build_ambra_pi_tools, AmbraPiPrivacyHooks, AmbraPiToolSideEffects, PetExpressPayload,
+};
 use crate::prompts::{
     build_companion_system_prompt, build_fast_path_system_prompt, build_roundtable_role_prompt,
     inner_mind_role_label, sanitize_turn_output,
@@ -105,10 +113,14 @@ pub struct CompanionTurnOutcome {
     pub assistant_message: ChatMessageDto,
     pub state: CompanionStateDto,
     pub blackboard: Option<InnerMindBlackboard>,
+    pub pi_tool_records: Vec<PiExecutedToolRecord>,
+    pub written_vault_paths: Vec<String>,
+    pub staged_candidates_count: usize,
 }
 
 pub struct CompanionOrchestrator {
     pub db: DbHandle,
+    pub vault: Option<VaultEngine>,
     pub runtime: Arc<CompanionRuntime>,
     pub ai_client: Arc<dyn AiClient>,
     pub chat_slot: AiSlotConfig,
@@ -116,6 +128,9 @@ pub struct CompanionOrchestrator {
     pub embedding_slot: Option<AiSlotConfig>,
     pub embedding_api_key: Option<String>,
     pub daily_embedding_limit: u32,
+    pub pi_queue: Option<PiQueue>,
+    pub pi_event_tx: Option<mpsc::UnboundedSender<PiAgentEvent>>,
+    pub pet_express_tx: Option<mpsc::UnboundedSender<PetExpressPayload>>,
 }
 
 impl CompanionOrchestrator {
@@ -173,7 +188,8 @@ impl CompanionOrchestrator {
             .await?;
 
         let decision = FastPathRouter::route(input.mode, query);
-        let verified_sources = blackboard.safe_evidence_refs();
+        let mut verified_sources = blackboard.safe_evidence_refs();
+        let pi_effects = AmbraPiToolSideEffects::default();
 
         emit_delta(
             delta_tx,
@@ -186,7 +202,7 @@ impl CompanionOrchestrator {
             },
         );
 
-        let (parsed, final_blackboard, origin) = if decision.use_roundtable {
+        let (parsed, final_blackboard, origin, pi_tool_records) = if decision.use_roundtable {
             let outcome = self
                 .run_roundtable(
                     &input,
@@ -199,9 +215,14 @@ impl CompanionOrchestrator {
                     &mut interjection_rx,
                 )
                 .await?;
-            (outcome.0, Some(outcome.1), MessageOrigin::Roundtable)
+            (
+                outcome.0,
+                Some(outcome.1),
+                MessageOrigin::Roundtable,
+                Vec::new(),
+            )
         } else {
-            let parsed = self
+            let (parsed, records) = self
                 .run_fast_path(
                     &input,
                     relation_mode,
@@ -211,9 +232,15 @@ impl CompanionOrchestrator {
                     &blackboard,
                     decision.max_tokens,
                     delta_tx,
+                    &pi_effects,
                 )
                 .await?;
-            (parsed, None, MessageOrigin::Dialogue)
+            for tool_ref in pi_effects.snapshot_verified_refs() {
+                if !verified_sources.contains(&tool_ref) {
+                    verified_sources.push(tool_ref);
+                }
+            }
+            (parsed, None, MessageOrigin::Dialogue, records)
         };
 
         let mut bubbles = if parsed.bubbles.is_empty() {
@@ -258,13 +285,19 @@ impl CompanionOrchestrator {
             )
             .await?;
 
-        let new_open_loops = create_loops_from_drafts(
+        let mut new_open_loops = pi_effects.snapshot_open_loops();
+        let drafted_loops = create_loops_from_drafts(
             &companion_repo,
             &parsed.new_open_loops,
             Some(&input.session_id),
             Utc::now(),
         )
         .await?;
+        for lp in drafted_loops {
+            if !new_open_loops.iter().any(|existing| existing.id == lp.id) {
+                new_open_loops.push(lp);
+            }
+        }
 
         let assistant_message = companion_repo
             .append_message(NewChatMessage {
@@ -296,6 +329,9 @@ impl CompanionOrchestrator {
             assistant_message,
             state: updated_state,
             blackboard: final_blackboard,
+            pi_tool_records,
+            written_vault_paths: pi_effects.snapshot_written_paths(),
+            staged_candidates_count: pi_effects.staged_candidates_count(),
         })
     }
 
@@ -495,34 +531,93 @@ impl CompanionOrchestrator {
         blackboard: &InnerMindBlackboard,
         max_tokens: u32,
         delta_tx: Option<&mpsc::UnboundedSender<TurnDeltaPayload>>,
-    ) -> Result<StructuredTurnOutput, AmbraError> {
+        pi_effects: &AmbraPiToolSideEffects,
+    ) -> Result<(StructuredTurnOutput, Vec<PiExecutedToolRecord>), AmbraError> {
         let system_prompt = build_fast_path_system_prompt(relation_mode, input.language);
         let user_prompt =
             build_turn_context_prompt(input, core_blocks, open_loops, history, blackboard, None);
 
-        let req = ChatCompletionRequest {
-            slot: AiSlotKind::Chat,
-            messages: vec![
+        let tools = build_ambra_pi_tools(
+            self.db.clone(),
+            self.vault.clone(),
+            input.session_id.clone(),
+            input.turn_id.clone(),
+            pi_effects.clone(),
+            self.pet_express_tx.clone(),
+        );
+        let hooks = Arc::new(AmbraPiPrivacyHooks {
+            db: self.db.clone(),
+        });
+        let queue = self.pi_queue.clone().unwrap_or_default();
+
+        let should_bridge_events = delta_tx.is_some() || self.pi_event_tx.is_some();
+        let (loop_event_tx, fwd_handle) = if should_bridge_events {
+            let (tx, mut rx) = mpsc::unbounded_channel::<PiAgentEvent>();
+            let outer_delta = delta_tx.cloned();
+            let outer_pi = self.pi_event_tx.clone();
+            let owned_turn_id = input.turn_id.clone();
+            let handle = tokio::spawn(async move {
+                while let Some(ev) = rx.recv().await {
+                    if let PiAgentEvent::MessageDelta { ref delta, .. } = ev {
+                        if !delta.is_empty() {
+                            if let Some(ref dtx) = outer_delta {
+                                let _ = dtx.send(TurnDeltaPayload {
+                                    turn_id: owned_turn_id.clone(),
+                                    delta: delta.clone(),
+                                    phase: TurnPhase::Reply,
+                                    role: None,
+                                    round: None,
+                                });
+                            }
+                        }
+                    }
+                    if let Some(ref ptx) = outer_pi {
+                        let _ = ptx.send(ev);
+                    }
+                }
+            });
+            (Some(tx), Some(handle))
+        } else {
+            (None, None)
+        };
+
+        let loop_res = run_pi_agent_loop(
+            PiAgentLoopConfig {
+                turn_id: input.turn_id.clone(),
+                ai_client: self.ai_client.as_ref(),
+                slot: &self.chat_slot,
+                slot_kind: AiSlotKind::Chat,
+                api_key: self.chat_api_key.as_deref(),
+                temperature: Some(0.45),
+                max_tokens: Some(max_tokens),
+                json_mode_when_no_tools: true,
+                max_turns: DEFAULT_PI_MAX_TURNS,
+                tool_execution: ToolExecutionMode::Parallel,
+                tools,
+                hooks,
+                queue,
+                event_tx: loop_event_tx,
+            },
+            vec![
                 ChatMessageInput::text("system", system_prompt),
                 ChatMessageInput::text("user", user_prompt),
             ],
-            temperature: Some(0.45),
-            max_tokens: Some(max_tokens),
-            json_mode: true,
-        };
+        )
+        .await;
 
-        let resp = self
-            .stream_completion_with_deltas(
-                req,
-                &input.turn_id,
-                TurnPhase::Reply,
-                None,
-                None,
-                delta_tx,
-            )
-            .await?;
+        if let Some(h) = fwd_handle {
+            let _ = h.await;
+        }
+        let output = loop_res?;
+        let mut parsed = parse_structured_turn_output(&output.final_content);
 
-        Ok(parse_structured_turn_output(&resp.content))
+        for tool_ref in pi_effects.snapshot_verified_refs() {
+            if !tool_ref.starts_with("mem:") && !parsed.citations.contains(&tool_ref) {
+                parsed.citations.push(tool_ref);
+            }
+        }
+
+        Ok((parsed, output.tool_records))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -568,6 +663,7 @@ impl CompanionOrchestrator {
                 temperature: Some(0.4),
                 max_tokens: Some(ROUNDTABLE_ROLE_MAX_TOKENS),
                 json_mode: false,
+                tools: Vec::new(),
             };
 
             let resp = self
@@ -619,6 +715,7 @@ impl CompanionOrchestrator {
             temperature: Some(0.35),
             max_tokens: Some(ROUNDTABLE_ROLE_MAX_TOKENS),
             json_mode: false,
+            tools: Vec::new(),
         };
         let r2_resp = self
             .stream_completion_with_deltas(
@@ -679,6 +776,7 @@ impl CompanionOrchestrator {
             temperature: Some(0.4),
             max_tokens: Some(ROUNDTABLE_SYNTHESIS_MAX_TOKENS),
             json_mode: true,
+            tools: Vec::new(),
         };
         let synth_resp = self
             .stream_completion_with_deltas(
@@ -1061,6 +1159,7 @@ mod tests {
         ))));
         let orch = CompanionOrchestrator {
             db: db.clone(),
+            vault: None,
             runtime,
             ai_client: mock_ai.clone(),
             chat_slot: enabled_chat_slot(),
@@ -1068,6 +1167,9 @@ mod tests {
             embedding_slot: None,
             embedding_api_key: None,
             daily_embedding_limit: 5000,
+            pi_queue: None,
+            pi_event_tx: None,
+            pet_express_tx: None,
         };
 
         let (delta_tx, mut delta_rx) = mpsc::unbounded_channel();
@@ -1169,6 +1271,7 @@ mod tests {
         ))));
         let orch = CompanionOrchestrator {
             db: db.clone(),
+            vault: None,
             runtime,
             ai_client: mock_ai.clone(),
             chat_slot: enabled_chat_slot(),
@@ -1176,6 +1279,9 @@ mod tests {
             embedding_slot: None,
             embedding_api_key: None,
             daily_embedding_limit: 5000,
+            pi_queue: None,
+            pi_event_tx: None,
+            pet_express_tx: None,
         };
 
         let outcome = orch
@@ -1201,5 +1307,131 @@ mod tests {
         assert_eq!(reqs[0].max_tokens, Some(2048));
         assert!(reqs[0].messages[1].content.contains("上一轮未读气泡"));
         assert_eq!(outcome.assistant_message.origin, MessageOrigin::Dialogue);
+    }
+
+    #[tokio::test]
+    async fn pi_agent_fast_path_executes_tools_stages_memory_and_drives_pet_express() {
+        let db = DbHandle::open_in_memory().unwrap();
+        let session = db
+            .companion()
+            .create_session("Pi Agent Turn".to_string(), ChatSessionMode::Companion)
+            .await
+            .unwrap();
+
+        db.vault()
+            .upsert_document(UpsertDocumentInput {
+                path: "notes/PiDesign.md".to_string(),
+                title: "Pi Architecture".to_string(),
+                frontmatter_json: "{}".to_string(),
+                tags: vec!["agent".to_string()],
+                ai_excluded: false,
+                word_count: 42,
+                content_hash: "h_pi".to_string(),
+                mtime_ms: 10,
+                chunks: vec![DocChunkInput {
+                    heading: "Core".to_string(),
+                    chunk_index: 0,
+                    content: "Pi uses a nested steering and follow-up agent loop.".to_string(),
+                    content_hash: "c_pi".to_string(),
+                }],
+                links: vec![],
+            })
+            .await
+            .unwrap();
+
+        let mock_ai = Arc::new(MockAiClient::new());
+        mock_ai.enqueue_tool_calls(
+            "",
+            vec![
+                ambra_ai::AiToolCall {
+                    id: "call_search".to_string(),
+                    name: "vault_search".to_string(),
+                    arguments: serde_json::json!({ "query": "nested steering" }),
+                },
+                ambra_ai::AiToolCall {
+                    id: "call_mem".to_string(),
+                    name: "memory_stage_candidate".to_string(),
+                    arguments: serde_json::json!({
+                        "title": "偏好开源 Pi 架构",
+                        "content": "用户希望底层 Agent 基于开源 Pi 引擎构建。",
+                        "dimension": "04-ideas-questions",
+                        "role": "self"
+                    }),
+                },
+                ambra_ai::AiToolCall {
+                    id: "call_pet".to_string(),
+                    name: "pet_express".to_string(),
+                    arguments: serde_json::json!({
+                        "emotion": "happy",
+                        "bubble": "找到 Pi 架构笔记啦~",
+                        "action": "sparkle"
+                    }),
+                },
+            ],
+        );
+        mock_ai.enqueue_reply(
+            serde_json::json!({
+                "innerThought": "已通过 Pi 工具检索笔记并沉淀候选记忆",
+                "bubbles": ["我已经查过你的本地笔记 [[PiDesign]]，并把这条架构偏好放进了记忆候选池。"],
+                "moodShift": { "deltaValence": 0.2, "deltaArousal": 0.1, "label": "excited", "reason": "tool success" }
+            })
+            .to_string(),
+        );
+
+        let (pi_tx, mut pi_rx) = mpsc::unbounded_channel();
+        let (pet_tx, mut pet_rx) = mpsc::unbounded_channel();
+        let runtime = Arc::new(CompanionRuntime::new(Arc::new(StubScreenReader(
+            FocusSnapshot::default(),
+        ))));
+        let orch = CompanionOrchestrator {
+            db: db.clone(),
+            vault: None,
+            runtime,
+            ai_client: mock_ai.clone(),
+            chat_slot: enabled_chat_slot(),
+            chat_api_key: None,
+            embedding_slot: None,
+            embedding_api_key: None,
+            daily_embedding_limit: 5000,
+            pi_queue: Some(PiQueue::new()),
+            pi_event_tx: Some(pi_tx),
+            pet_express_tx: Some(pet_tx),
+        };
+
+        let outcome = orch
+            .execute_turn(
+                CompanionTurnInput {
+                    session_id: session.id,
+                    turn_id: "turn_pi_tools".to_string(),
+                    user_text: "帮我查一下 Pi 笔记并记下我的偏好".to_string(),
+                    mode: ChatSendMode::Auto,
+                    context_doc_path: None,
+                    interrupted_unread_bubbles: vec![],
+                    language: LanguageCode::ZhCn,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(outcome.pi_tool_records.len(), 3);
+        assert_eq!(outcome.staged_candidates_count, 1);
+        assert!(outcome
+            .payload
+            .citations
+            .contains(&"notes/PiDesign.md".to_string()));
+
+        let pet_ev = pet_rx.try_recv().unwrap();
+        assert_eq!(pet_ev.emotion, "happy");
+        assert!(pet_ev.bubble.contains("找到 Pi"));
+
+        let mut tool_starts = 0;
+        while let Ok(ev) = pi_rx.try_recv() {
+            if matches!(ev, PiAgentEvent::ToolExecutionStart { .. }) {
+                tool_starts += 1;
+            }
+        }
+        assert_eq!(tool_starts, 3);
     }
 }

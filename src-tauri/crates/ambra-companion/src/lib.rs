@@ -3,6 +3,7 @@ pub mod cadence;
 pub mod council;
 pub mod loops;
 pub mod mood;
+pub mod pi_tools;
 pub mod proactive;
 pub mod prompts;
 pub mod rumination;
@@ -27,6 +28,9 @@ pub use loops::{
 pub use mood::{
     apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
     BASELINE_AROUSAL, BASELINE_VALENCE, MOOD_DAMPING_FACTOR, MOOD_DECAY_RATE_PER_HOUR,
+};
+pub use pi_tools::{
+    build_ambra_pi_tools, AmbraPiPrivacyHooks, AmbraPiToolSideEffects, PetExpressPayload,
 };
 pub use proactive::{
     is_in_quiet_hours, parse_hh_mm, ProactivePulseEngine, ProactivePulseOptions, PulseDecision,

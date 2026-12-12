@@ -135,6 +135,7 @@ pub struct ActiveTurnHandle {
     pub session_id: String,
     pub abort_handle: Option<AbortHandle>,
     pub interjection_tx: Option<mpsc::Sender<String>>,
+    pub pi_queue: Option<ambra_pi_agent::PiQueue>,
 }
 
 #[derive(Debug, Default)]
@@ -172,6 +173,44 @@ impl TurnRegistry {
         tx.try_send(text).map_err(|e| {
             AmbraError::Validation(format!("Failed to queue interjection for '{turn_id}': {e}"))
         })
+    }
+
+    pub fn steer(&self, turn_id: &str, text: String) -> Result<(), AmbraError> {
+        let (pi_queue, interjection_tx) = {
+            let guard = self.turns.lock().expect("TurnRegistry mutex poisoned");
+            let handle = guard.get(turn_id).ok_or_else(|| {
+                AmbraError::Validation(format!("Active turn '{turn_id}' not found"))
+            })?;
+            (handle.pi_queue.clone(), handle.interjection_tx.clone())
+        };
+        if let Some(queue) = pi_queue {
+            queue.steer(text);
+            return Ok(());
+        }
+        if let Some(tx) = interjection_tx {
+            return tx.try_send(text).map_err(|e| {
+                AmbraError::Validation(format!("Failed to steer turn '{turn_id}': {e}"))
+            });
+        }
+        Err(AmbraError::Validation(format!(
+            "Turn '{turn_id}' does not support live steering"
+        )))
+    }
+
+    pub fn follow_up(&self, turn_id: &str, text: String) -> Result<(), AmbraError> {
+        let pi_queue = {
+            let guard = self.turns.lock().expect("TurnRegistry mutex poisoned");
+            guard
+                .get(turn_id)
+                .and_then(|h| h.pi_queue.clone())
+                .ok_or_else(|| {
+                    AmbraError::Validation(format!(
+                        "Active Pi Agent turn '{turn_id}' not found for follow-up"
+                    ))
+                })?
+        };
+        pi_queue.follow_up(text);
+        Ok(())
     }
 
     pub fn cancel(&self, turn_id: &str) -> bool {
@@ -1311,6 +1350,7 @@ mod tests {
                 session_id: "s1".to_string(),
                 abort_handle: None,
                 interjection_tx: None,
+                pi_queue: None,
             },
         );
         assert_eq!(state.turn_registry.active_count(), 1);

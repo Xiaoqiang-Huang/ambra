@@ -542,6 +542,7 @@ async fn build_mental_model_digest(
             temperature: Some(0.2),
             max_tokens: Some(400),
             json_mode: false,
+            tools: Vec::new(),
         };
 
         if let Ok(resp) = ai_client.complete_chat(slot, api_key, req).await {

@@ -458,6 +458,7 @@ async fn generate_proactive_bubbles(
             temperature: Some(0.5),
             max_tokens: Some(220),
             json_mode: false,
+            tools: Vec::new(),
         };
 
         if let Ok(resp) = ai_client.complete_chat(slot, api_key, req).await {
