@@ -664,6 +664,20 @@ body,
   letter-spacing: 0.05em;
 }
 
+.ambra-chip.is-interactive {
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--lg-motion-curve),
+    border-color 160ms var(--lg-motion-curve),
+    transform 120ms var(--lg-motion-curve);
+}
+
+.ambra-chip.is-interactive:hover {
+  background: var(--lg-accent-soft);
+  border-color: var(--lg-accent);
+  transform: translateY(-0.5px);
+}
+
 .ambra-chip.is-purple {
   background: var(--lg-surface-subtle);
   border-color: var(--lg-hairline-strong);
@@ -1190,18 +1204,34 @@ body,
    ========================================================================== */
 .ambra-input {
   width: 100%;
-  height: 34px;
-  padding: 6px 11px;
+  height: 36px;
+  padding: 6px 12px;
   border-radius: 10px;
-  border: 1px solid var(--lg-hairline);
-  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline-strong);
+  background: var(--lg-paper-elevated);
+  box-shadow: inset 0 1px 1px rgba(28, 24, 19, 0.025);
   color: var(--lg-ink);
   font-size: 13px;
+  transition:
+    border-color 160ms var(--lg-motion-curve),
+    box-shadow 160ms var(--lg-motion-curve);
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-input {
+  background: rgba(255, 248, 238, 0.045);
+}
+
+.ambra-input:focus,
+.ambra-candidate-textarea:focus,
+.ambra-draft-textarea:focus {
+  outline: none;
+  border-color: var(--lg-accent-border);
+  box-shadow: 0 0 0 3px var(--lg-accent-soft);
 }
 
 .ambra-input--sm {
-  height: 30px;
-  padding: 4px 9px;
+  height: 32px;
+  padding: 4px 10px;
   font-size: 12.5px;
 }
 
@@ -1308,6 +1338,57 @@ body,
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.ambra-tree-filter-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ambra-tree-filter-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--lg-muted);
+  pointer-events: none;
+}
+
+.ambra-tree-filter-input {
+  width: 100%;
+  height: 28px;
+  padding: 4px 24px 4px 27px;
+  border-radius: 8px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  font-size: 12px;
+  color: var(--lg-ink);
+  transition:
+    border-color 150ms var(--lg-motion-curve),
+    background-color 150ms var(--lg-motion-curve);
+}
+
+.ambra-tree-filter-input:focus {
+  outline: none;
+  background: var(--lg-paper-elevated);
+  border-color: var(--lg-accent-border);
+}
+
+.ambra-tree-filter-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--lg-muted);
+}
+
+.ambra-tree-filter-clear:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
 }
 
 .ambra-tree-create-form {
@@ -1446,6 +1527,24 @@ body,
 
 .ambra-search-input-wrap .ambra-input {
   padding-left: 34px;
+  padding-right: 28px;
+}
+
+.ambra-search-clear-btn {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--lg-muted);
+}
+
+.ambra-search-clear-btn:hover {
+  background: var(--lg-surface-hover);
+  color: var(--lg-ink);
 }
 
 .ambra-switcher-list {
@@ -1706,6 +1805,67 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+.ambra-editor-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 14px;
+  border-radius: 10px;
+  background: var(--lg-paper);
+  border: 1px solid var(--lg-hairline);
+  font-family: var(--lg-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--lg-muted);
+  flex-shrink: 0;
+}
+
+.ambra-editor-statusbar-left,
+.ambra-editor-statusbar-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ambra-statusbar-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ambra-statusbar-privacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: rgba(176, 72, 48, 0.12);
+  color: #9f3a24;
+  font-weight: 600;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-statusbar-privacy {
+  color: #f0a896;
+}
+
+.ambra-statusbar-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #2c6a48;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-statusbar-sync {
+  color: #8fd1ab;
+}
+
+.ambra-statusbar-sync.is-dirty {
+  color: var(--lg-accent-ink);
 }
 
 .ambra-workbench-inspector {
@@ -1828,8 +1988,44 @@ body,
   gap: 8px;
 }
 
+.ambra-graph-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ambra-graph-filter-wrap {
+  max-width: 320px;
+}
+
+.ambra-graph-zoom-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-graph-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-family: var(--lg-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
 .ambra-graph-canvas-card {
   overflow: hidden;
+  cursor: grab;
+}
+
+.ambra-graph-canvas-card:active {
+  cursor: grabbing;
 }
 
 .ambra-graph-svg {
@@ -2043,6 +2239,16 @@ body,
   gap: 12px;
 }
 
+.ambra-slot-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .ambra-slot-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .ambra-slot-head {
   display: flex;
   align-items: flex-start;
@@ -2066,7 +2272,12 @@ body,
 }
 
 .ambra-secret-badge.is-configured {
-  color: #16a34a;
+  color: #2c6a48;
+  font-weight: 600;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-secret-badge.is-configured {
+  color: #8fd1ab;
 }
 
 .ambra-slot-actions {
@@ -2083,11 +2294,15 @@ body,
 }
 
 .ambra-test-result.is-ok {
-  color: #16a34a;
+  color: #2c6a48;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-test-result.is-ok {
+  color: #8fd1ab;
 }
 
 .ambra-test-result.is-fail {
-  color: #dc2626;
+  color: #b4342a;
 }
 
 .ambra-ollama-model-list {
@@ -2945,6 +3160,7 @@ body,
 
 /* BubbleStream & Multi-Bubble Cadence */
 .ambra-bubble-stream {
+  position: relative;
   flex: 1 1 auto;
   min-height: 120px;
   overflow-y: auto;
@@ -2953,6 +3169,54 @@ body,
   gap: 12px;
   padding: 4px 2px;
   scrollbar-width: thin;
+}
+
+.ambra-starter-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.ambra-starter-chip {
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--lg-paper-elevated);
+  border: 1px solid var(--lg-hairline);
+  box-shadow: inset 0 1px 0 var(--lg-bezel-highlight);
+  font-size: 12px;
+  color: var(--lg-ink);
+  text-align: left;
+  transition:
+    border-color 160ms var(--lg-motion-curve),
+    background-color 160ms var(--lg-motion-curve),
+    transform 120ms var(--lg-motion-curve);
+}
+
+.ambra-starter-chip:hover {
+  border-color: var(--lg-accent-border);
+  background: var(--lg-nudge-bg);
+  transform: translateY(-0.5px);
+}
+
+.ambra-scroll-bottom-btn {
+  position: sticky;
+  bottom: 6px;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-paper-elevated);
+  border: 1px solid var(--lg-accent-border);
+  box-shadow: var(--lg-shadow-capsule);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lg-accent-ink);
+  z-index: 3;
 }
 
 .ambra-bubble-empty {
@@ -3795,6 +4059,13 @@ body,
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ambra-timeline-date-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
