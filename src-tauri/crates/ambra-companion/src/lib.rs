@@ -1,33 +1,44 @@
-use std::sync::Arc;
+pub mod blackboard;
+pub mod cadence;
+pub mod council;
+pub mod loops;
+pub mod mood;
+pub mod prompts;
+pub mod state;
 
-use ambra_ai::MockAiClient;
-use ambra_core::dto::PersonaDimension;
-use ambra_core::{AmbraError, ScreenStateReader};
-use ambra_memory::MemoryEngine;
-
-pub struct CompanionRuntime {
-    screen_reader: Arc<dyn ScreenStateReader>,
-}
-
-impl CompanionRuntime {
-    pub fn new(screen_reader: Arc<dyn ScreenStateReader>) -> Self {
-        Self { screen_reader }
-    }
-
-    pub fn active_memory_dimensions() -> [PersonaDimension; 5] {
-        MemoryEngine::<MockAiClient>::supported_dimensions()
-    }
-
-    pub async fn is_flow_protected(&self) -> Result<bool, AmbraError> {
-        let snap = self.screen_reader.current_focus_snapshot().await?;
-        Ok(snap.focus_score >= 75 && !snap.stuck_signal)
-    }
-}
+pub use blackboard::{
+    BlackboardContribution, BlackboardEvidenceItem, EvidenceSourceKind, InnerMindBlackboard,
+    UserInterjection,
+};
+pub use cadence::{
+    parse_structured_turn_output, recommended_bubble_delay_ms, split_into_bubbles,
+    strip_markdown_code_fences, MoodShiftDraft, OpenLoopDraft, StructuredTurnOutput,
+};
+pub use council::{
+    CompanionOrchestrator, CompanionTurnInput, CompanionTurnOutcome, FastPathDecision,
+    FastPathRouter, FAST_PATH_MAX_TOKENS,
+};
+pub use loops::{
+    create_loops_from_drafts, list_and_expire_loops, parse_open_loop_status_filter,
+    resolve_open_loop,
+};
+pub use mood::{
+    apply_mood_delta, decay_mood_toward_baseline, elapsed_hours_since, MoodSnapshot,
+    BASELINE_AROUSAL, BASELINE_VALENCE, MOOD_DAMPING_FACTOR, MOOD_DECAY_RATE_PER_HOUR,
+};
+pub use prompts::{
+    build_companion_system_prompt, build_fast_path_system_prompt, build_roundtable_role_prompt,
+    inner_mind_role_label, relation_mode_label, sanitize_citations, sanitize_inline_citations,
+    sanitize_turn_output, strip_sycophancy_prefix,
+};
+pub use state::CompanionRuntime;
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use ambra_core::FocusSnapshot;
+    use ambra_core::{AmbraError, FocusSnapshot, ScreenStateReader};
     use async_trait::async_trait;
 
     struct StubReader(FocusSnapshot);

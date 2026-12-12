@@ -84,14 +84,18 @@ impl TurnRegistry {
     }
 
     pub fn cancel(&self, turn_id: &str) -> bool {
+        self.cancel_with_session(turn_id).is_some()
+    }
+
+    pub fn cancel_with_session(&self, turn_id: &str) -> Option<String> {
         let mut guard = self.turns.lock().expect("TurnRegistry mutex poisoned");
         if let Some(handle) = guard.remove(turn_id) {
             if let Some(abort) = handle.abort_handle {
                 abort.abort();
             }
-            return true;
+            return Some(handle.session_id);
         }
-        false
+        None
     }
 
     pub fn cancel_all(&self) -> usize {
