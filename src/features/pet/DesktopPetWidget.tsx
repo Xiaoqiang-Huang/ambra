@@ -13,6 +13,7 @@ import {
   Sliders,
   Sparkles,
   Timer,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -26,18 +27,22 @@ import {
   vaultWriteDoc,
 } from "../../lib/ipc";
 import type { AmbraNavTab, AmbraTheme } from "../../App";
+import { toAssetUrl } from "../../lib/assets";
 import { useCompanionStore } from "../../stores/companionStore";
 import { pathStem, useEditorStore } from "../../stores/editorStore";
 import { useMemoryStore } from "../../stores/memoryStore";
 import {
+  BUILTIN_PET_NAME,
+  findActiveCharacter,
   LIVE2D_PRESET_MODELS,
   type PetEmotion,
   type PetMotion,
   usePetStore,
 } from "../../stores/petStore";
 import { useVaultStore } from "../../stores/vaultStore";
-import { AmbraAnimeAvatar } from "./AmbraAnimeAvatar";
+import { AmbraBuiltinAvatar } from "./AmbraBuiltinAvatar";
 import { Live2DCanvas } from "./Live2DCanvas";
+import { SpritePet } from "./SpritePet";
 import "./pet.css";
 
 export interface DesktopPetWidgetProps {
@@ -101,6 +106,12 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
   const focusRunning = usePetStore((s) => s.focusRunning);
   const focusRemainingSec = usePetStore((s) => s.focusRemainingSec);
   const completedPomodoros = usePetStore((s) => s.completedPomodoros);
+  const characterId = usePetStore((s) => s.characterId);
+  const characters = usePetStore((s) => s.characters);
+  const activeCharacter = findActiveCharacter({ characterId, characters });
+  const displayName = activeCharacter?.manifest.name ?? BUILTIN_PET_NAME;
+  const applyCharacter = usePetStore((s) => s.applyCharacter);
+  const passBall = usePetStore((s) => s.passBall);
 
   const setMinimized = usePetStore((s) => s.setMinimized);
   const setDesktopMode = usePetStore((s) => s.setDesktopMode);
@@ -191,10 +202,17 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         listenAmbraEvent("pet:express", (ev) => {
           if (!ev) return;
           say(
-            ev.bubble || "琥珀酱收到啦 ✨",
+            ev.bubble || "收到啦 ✨",
             normalizePetEmotion(ev.emotion),
             normalizePetMotion(ev.action),
           );
+        }),
+      ),
+      register(
+        listenAmbraEvent("pet:character-changed", (ev) => {
+          void usePetStore
+            .getState()
+            .syncCharacterFromConfig({ petCharacterId: ev?.characterId ?? null });
         }),
       ),
       register(
@@ -246,7 +264,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
     const today = now.toISOString().slice(0, 10);
     const hhmm = now.toTimeString().slice(0, 5);
     const diaryPath = `Daily/${today}.md`;
-    const logLine = `- **${hhmm}** 🍅 与琥珀酱完成专注陪伴（累计 ${Math.max(1, completedPomodoros)} 个番茄钟） #focus`;
+    const logLine = `- **${hhmm}** 🍅 与${displayName}完成专注陪伴（累计 ${Math.max(1, completedPomodoros)} 个番茄钟） #focus`;
     try {
       let base = "";
       try {
@@ -275,7 +293,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
 
     if (drawerMode === "capture") {
       try {
-        const receipt = await quickCaptureSave(text, ["琥珀酱闪念"]);
+        const receipt = await quickCaptureSave(text, ["桌宠闪念"]);
         addAffinity(2);
         say(`闪念已存好：${receipt.path} ✨`, "happy", "bounce", "editor");
         setDrawerMode("none");
@@ -307,9 +325,9 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         const win = getCurrentWebviewWindow();
         await win.hide();
       } else if (opened) {
-        say("已释放独立透明桌面琥珀酱！可拖拽到屏幕任意位置 ✨", "happy", "sparkle");
+        say(`已释放独立透明桌面${displayName}！可拖拽到屏幕任意位置 ✨`, "happy", "sparkle");
       } else {
-        say("已将桌面琥珀酱收回工作台~", "idle", "nod");
+        say(`已将桌面${displayName}收回工作台~`, "idle", "nod");
       }
     } catch {
       say("独立透明桌面窗需要在桌面客户端环境开启哦~", "shy");
@@ -332,13 +350,13 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         className="ambra-pet-mini-pill"
         data-theme={theme}
         data-testid="desktop-pet-minimized"
-        aria-label="唤醒琥珀酱动漫桌宠"
+        aria-label="唤醒桌宠"
         onClick={() => setMinimized(false)}
       >
         <span className="ambra-pet-mini-dot" aria-hidden="true">
-          🌸
+          {activeCharacter ? "✨" : "🏀"}
         </span>
-        <span>琥珀酱 · Lv.{bondLevel}</span>
+        <span>{displayName} · Lv.{bondLevel}</span>
         {focusRunning && (
           <span className="ambra-pet-mini-timer">
             {formatCountdown(focusRemainingSec)}
@@ -353,7 +371,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
       className={`ambra-pet-dock${standalone ? " is-standalone" : ""}`}
       data-theme={theme}
       data-testid={standalone ? "desktop-pet-standalone" : "desktop-pet-widget"}
-      aria-label="琥珀酱互动动漫桌宠"
+      aria-label={`${displayName} · 互动桌宠`}
     >
       {/* Top Status & Drag Handle */}
       <div
@@ -449,9 +467,26 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         </div>
       )}
 
-      {/* Character Stage: Built-in Interactive Ambra-chan OR Open-Source l2d Live2D */}
-      <div className="ambra-pet-character-wrap">
-        {avatarEngine === "live2d" ? (
+      {/* Character Stage: custom character pack, built-in mascot, or open-source l2d Live2D */}
+      <div className="ambra-pet-character-wrap" data-character={activeCharacter?.manifest.id ?? "builtin"}>
+        {activeCharacter?.manifest.renderer === "sprite" ? (
+          <SpritePet
+            character={activeCharacter}
+            emotion={emotion}
+            motion={motion}
+            onPatHead={() => patHead(activeNoteTitle)}
+            onPokeCheek={() => pokeCheek()}
+          />
+        ) : activeCharacter?.manifest.renderer === "live2d" ? (
+          <Live2DCanvas
+            modelUrl={toAssetUrl(activeCharacter.modelPath)}
+            scale={activeCharacter.manifest.live2d?.scale ?? 1}
+            emotion={emotion}
+            motion={motion}
+            onPatHead={() => patHead(activeNoteTitle)}
+            onPokeCheek={() => pokeCheek()}
+          />
+        ) : avatarEngine === "live2d" ? (
           <Live2DCanvas
             modelUrl={live2dModelUrl}
             emotion={emotion}
@@ -460,7 +495,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
             onPokeCheek={() => pokeCheek()}
           />
         ) : (
-          <AmbraAnimeAvatar
+          <AmbraBuiltinAvatar
             emotion={emotion}
             motion={motion}
             onPatHead={() => patHead(activeNoteTitle)}
@@ -472,7 +507,21 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
       {/* Expandable Mini Drawer: Quick Chat / Quick Capture / Live2D Model Switcher */}
       {drawerMode !== "none" && (
         <div className="ambra-pet-drawer" data-testid="desktop-pet-drawer">
-          {drawerMode === "model" ? (
+          {drawerMode === "model" && activeCharacter ? (
+            <div className="ambra-pet-model-box" data-testid="pet-custom-character-info">
+              <span className="ambra-pet-character-note">
+                当前角色：{activeCharacter.manifest.name}（
+                {activeCharacter.manifest.renderer === "live2d" ? "Live2D" : "图片角色"}）
+              </span>
+              <button
+                type="button"
+                className="ambra-pet-chip"
+                onClick={() => void applyCharacter(null)}
+              >
+                <Undo2 size={11} /> 恢复内置「{BUILTIN_PET_NAME}」
+              </button>
+            </div>
+          ) : drawerMode === "model" ? (
             <div className="ambra-pet-model-box">
               <div className="ambra-pet-engine-switch">
                 <button
@@ -480,7 +529,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
                   className={`ambra-pet-chip${avatarEngine === "ambra-chan" ? " is-active" : ""}`}
                   onClick={() => setAvatarEngine("ambra-chan")}
                 >
-                  原生琥珀酱
+                  内置·{BUILTIN_PET_NAME}
                 </button>
                 <button
                   type="button"
@@ -543,10 +592,10 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
               <input
                 type="text"
                 className="ambra-pet-mini-input"
-                aria-label={drawerMode === "chat" ? "向琥珀酱发送快聊" : "桌宠快速记闪念"}
+                aria-label={drawerMode === "chat" ? "向桌宠发送快聊" : "桌宠快速记闪念"}
                 placeholder={
                   drawerMode === "chat"
-                    ? "和琥珀酱快聊 (联动 Pi Agent)…"
+                    ? `和${displayName}快聊 (联动 Pi Agent)…`
                     : "一句话闪念存入 Inbox…"
                 }
                 value={miniInput}
@@ -569,12 +618,23 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         <button
           type="button"
           className="ambra-pet-action-btn"
-          aria-label="摸摸琥珀酱的头"
-          title="摸头互动 (+2 羁绊)"
+          aria-label="摸头打气"
+          title="摸头打气 (+2 羁绊)"
           onClick={() => patHead(activeNoteTitle)}
         >
           <Sparkles size={12} />
-          <span>摸头</span>
+          <span>打气</span>
+        </button>
+
+        <button
+          type="button"
+          className="ambra-pet-action-btn"
+          aria-label="传球律动"
+          title="传球律动 (+1 羁绊)"
+          onClick={() => passBall()}
+        >
+          <span aria-hidden="true">🏀</span>
+          <span>传球</span>
         </button>
 
         {!standalone && (
@@ -633,7 +693,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
           type="button"
           className={`ambra-pet-action-btn${drawerMode === "model" ? " is-active" : ""}`}
           aria-label="切换 Live2D 模型"
-          title="切换原生立绘 / 开源 l2d Live2D 模型"
+          title="切换内置立绘 / 开源 l2d Live2D 模型"
           onClick={() =>
             setDrawerMode((m) => (m === "model" ? "none" : "model"))
           }

@@ -10,10 +10,11 @@ import type {
   ThemeMode,
 } from "../../lib/types";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useThemeStore } from "../../stores/themeStore";
 
 export interface ModelSlotsPanelProps {
-  theme?: "light" | "dark" | "anime";
-  onThemeChange?: (theme: "light" | "dark" | "anime") => void;
+  theme?: "light" | "dark";
+  onThemeChange?: (theme: "light" | "dark") => void;
 }
 
 const SLOT_META: { id: AiSlotName; title: string; desc: string }[] = [
@@ -130,12 +131,10 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
   };
 
   const handleThemeSelect = async (nextTheme: ThemeMode) => {
-    await updateSettings({ theme: nextTheme });
-    if (
-      nextTheme === "light" ||
-      nextTheme === "dark" ||
-      nextTheme === "anime"
-    ) {
+    if (nextTheme === "custom") return;
+    await useThemeStore.getState().applyMode(nextTheme);
+    await loadSettings();
+    if (nextTheme === "light" || nextTheme === "dark") {
       onThemeChange?.(nextTheme);
     }
   };
@@ -198,8 +197,10 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
             >
               <option value="light">暖羊皮纸 · 琥珀浅色 (Light)</option>
               <option value="dark">黑曜石树脂 · 蜜珀深色 (Dark)</option>
-              <option value="anime">次元樱珀 · 动漫赛璐璐 (Anime)</option>
               <option value="system">跟随系统（System）</option>
+              <option value="custom" disabled>
+                自定义主题（在「外观与主题」中管理）
+              </option>
             </select>
           </label>
           <label className="ambra-field">

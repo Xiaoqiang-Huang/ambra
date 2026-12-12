@@ -1,6 +1,8 @@
+export { AppearanceThemePanel } from "./AppearanceThemePanel";
 export { BrowserBridgePanel } from "./BrowserBridgePanel";
 export { ModelSlotsPanel } from "./ModelSlotsPanel";
 export type { ModelSlotsPanelProps } from "./ModelSlotsPanel";
+export { PetCharacterPanel } from "./PetCharacterPanel";
 export { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
 export { ScreenConsentModal } from "./ScreenConsentModal";
 export type { ScreenConsentModalProps } from "./ScreenConsentModal";

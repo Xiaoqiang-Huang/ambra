@@ -1,21 +1,25 @@
 import React, { useState } from "react";
-import { Globe, HeartHandshake, Layers, Shield, Sliders } from "lucide-react";
+import { Cat, Globe, HeartHandshake, Layers, Palette, Shield, Sliders } from "lucide-react";
+import { AppearanceThemePanel } from "./AppearanceThemePanel";
 import { BrowserBridgePanel } from "./BrowserBridgePanel";
 import { CompanionMemorySettingsPanel } from "./CompanionMemorySettingsPanel";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
+import { PetCharacterPanel } from "./PetCharacterPanel";
 import { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
 import { ScreenSenseConsole } from "./ScreenSenseConsole";
 
 export type SettingsSectionFilter =
   | "all"
   | "models"
+  | "appearance"
+  | "pet"
   | "companion-memory"
   | "screen-sense"
   | "privacy-bridge";
 
 export interface SettingsWorkbenchProps {
-  theme?: "light" | "dark" | "anime";
-  onThemeChange?: (theme: "light" | "dark" | "anime") => void;
+  theme?: "light" | "dark";
+  onThemeChange?: (theme: "light" | "dark") => void;
   initialSection?: SettingsSectionFilter;
 }
 
@@ -27,6 +31,8 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
   const [section, setSection] = useState<SettingsSectionFilter>(initialSection);
 
   const showModels = section === "all" || section === "models";
+  const showAppearance = section === "all" || section === "appearance";
+  const showPet = section === "all" || section === "pet";
   const showCompanionMemory =
     section === "all" || section === "companion-memory";
   const showScreenSense = section === "all" || section === "screen-sense";
@@ -58,6 +64,26 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
         >
           <Sliders size={13} />
           <span>模型与外观</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "appearance"}
+          className={`ambra-memory-subtab${section === "appearance" ? " is-active" : ""}`}
+          onClick={() => setSection("appearance")}
+        >
+          <Palette size={13} />
+          <span>外观与主题</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "pet"}
+          className={`ambra-memory-subtab${section === "pet" ? " is-active" : ""}`}
+          onClick={() => setSection("pet")}
+        >
+          <Cat size={13} />
+          <span>桌宠角色</span>
         </button>
         <button
           type="button"
@@ -94,6 +120,10 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
       {showModels && (
         <ModelSlotsPanel theme={theme} onThemeChange={onThemeChange} />
       )}
+
+      {showAppearance && <AppearanceThemePanel />}
+
+      {showPet && <PetCharacterPanel />}
 
       {(showCompanionMemory || showScreenSense || showPrivacyBridge) && (
         <div className="ambra-gallery-paper ambra-settings-panel">

@@ -1,24 +1,27 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { L2D } from "l2d";
 import type { PetEmotion, PetMotion } from "../../stores/petStore";
-import { AmbraAnimeAvatar } from "./AmbraAnimeAvatar";
+import { AmbraBuiltinAvatar } from "./AmbraBuiltinAvatar";
 
 export interface Live2DCanvasProps {
   modelUrl: string;
   emotion: PetEmotion;
   motion: PetMotion;
+  /** Model scale multiplier (1 = default framing). */
+  scale?: number;
   onPatHead?: () => void;
   onPokeCheek?: () => void;
 }
 
 /**
  * Open-source `l2d` (`hacxy/l2d`, MIT) Cubism 2/3/4/5 WebGL Live2D renderer
- * with automatic offline / headless WebGL fallback to `AmbraAnimeAvatar`.
+ * with automatic offline / headless WebGL fallback to `AmbraBuiltinAvatar`.
  */
 export const Live2DCanvas: React.FC<Live2DCanvasProps> = ({
   modelUrl,
   emotion,
   motion,
+  scale = 1,
   onPatHead,
   onPokeCheek,
 }) => {
@@ -86,7 +89,7 @@ export const Live2DCanvas: React.FC<Live2DCanvasProps> = ({
 
         await l2d.load({
           path: modelUrl.trim(),
-          scale: 0.14,
+          scale: 0.14 * scale,
           logLevel: "error",
           volume: 0,
         });
@@ -106,7 +109,7 @@ export const Live2DCanvas: React.FC<Live2DCanvasProps> = ({
       }
       instanceRef.current = null;
     };
-  }, [modelUrl]);
+  }, [modelUrl, scale]);
 
   useEffect(() => {
     const inst = instanceRef.current;
@@ -130,7 +133,7 @@ export const Live2DCanvas: React.FC<Live2DCanvasProps> = ({
       />
       {status !== "ready" && (
         <div className="ambra-live2d-fallback">
-          <AmbraAnimeAvatar
+          <AmbraBuiltinAvatar
             emotion={emotion}
             motion={motion}
             onPatHead={onPatHead}
