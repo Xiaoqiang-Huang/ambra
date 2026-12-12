@@ -1,0 +1,11 @@
+/* Optional extra CSS for the "Deep Sea Crystal" example theme.
+   Rules here are injected after the built-in styles. Remote url(), @import and
+   CSS escape sequences are stripped automatically for safety. */
+
+.ambra-workbench .ambra-brand-mark {
+  box-shadow: var(--ambra-glow);
+}
+
+.ambra-workbench .ambra-nav-item.is-active {
+  box-shadow: inset 2px 0 0 var(--lg-accent);
+}
