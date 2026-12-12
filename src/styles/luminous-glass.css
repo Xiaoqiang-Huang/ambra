@@ -3171,3 +3171,544 @@ body,
   padding: 5px 12px;
   font-size: 12px;
 }
+
+
+/* ==========================================================================
+   M4: Screen Sense Console, Consent Modal, Blacklist Editor & Timeline
+   ========================================================================== */
+.ambra-settings-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.ambra-settings-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.ambra-console-toggle-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ambra-console-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--lg-muted);
+}
+
+.ambra-console-state-pill.is-active {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.28);
+  color: #15803d;
+}
+
+.ambra-console-state-pill.is-paused,
+.ambra-console-state-pill.is-afk {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #b45309;
+}
+
+.ambra-console-state-pill.is-privacy_blocked {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.28);
+  color: #dc2626;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-console-state-pill.is-active {
+  color: #86efac;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-console-state-pill.is-paused,
+.ambra-workbench[data-theme="dark"] .ambra-console-state-pill.is-afk {
+  color: #fcd34d;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-console-state-pill.is-privacy_blocked {
+  color: #fca5a5;
+}
+
+.ambra-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-surface-hover);
+  border: 1px solid var(--lg-hairline);
+  transition: background-color 160ms var(--lg-motion-curve);
+}
+
+.ambra-switch.is-on {
+  background: var(--lg-accent);
+  border-color: var(--lg-accent);
+}
+
+.ambra-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  transform: translateX(0);
+  transition: transform 160ms var(--lg-motion-curve);
+}
+
+.ambra-switch.is-on .ambra-switch-thumb {
+  transform: translateX(20px);
+}
+
+.ambra-gauge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.ambra-gauge-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--lg-radius-inner);
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-gauge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambra-gauge-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lg-ink);
+}
+
+.ambra-gauge-metric {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--lg-accent-ink);
+}
+
+.ambra-gauge-track,
+.ambra-focus-meter-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-hairline);
+  overflow: hidden;
+}
+
+.ambra-gauge-fill,
+.ambra-focus-meter-fill {
+  height: 100%;
+  border-radius: var(--lg-capsule-radius);
+  background: var(--lg-accent);
+  transition: width 200ms var(--lg-motion-curve);
+}
+
+.ambra-gauge-fill.is-warn {
+  background: #f59e0b;
+}
+
+.ambra-focus-meter-fill.is-high {
+  background: #22c55e;
+}
+
+.ambra-focus-meter-fill.is-low {
+  background: #f59e0b;
+}
+
+.ambra-gauge-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-gauge-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--lg-hairline);
+}
+
+.ambra-budget-fallback-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-hairline);
+  font-size: 11.5px;
+  color: var(--lg-muted);
+}
+
+.ambra-budget-fallback-note.is-active {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #b45309;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-budget-fallback-note.is-active {
+  color: #fcd34d;
+}
+
+.ambra-console-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Consent Modal */
+.ambra-consent-modal {
+  max-width: 580px;
+}
+
+.ambra-consent-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-consent-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--lg-radius-inner);
+  border: 1px solid var(--lg-hairline);
+  font-size: 13px;
+}
+
+.ambra-consent-banner p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-consent-banner.is-local {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.28);
+  color: #15803d;
+}
+
+.ambra-consent-banner.is-cloud {
+  background: rgba(245, 158, 11, 0.11);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #b45309;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-consent-banner.is-local {
+  color: #86efac;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-consent-banner.is-cloud {
+  color: #fcd34d;
+}
+
+.ambra-consent-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ambra-consent-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--lg-ink);
+}
+
+.ambra-consent-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--lg-muted);
+}
+
+/* Privacy Blacklist Editor */
+.ambra-blacklist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.ambra-blacklist-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-blacklist-subtitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--lg-ink);
+}
+
+.ambra-blacklist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ambra-blacklist-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-blacklist-token {
+  font-size: 12.5px;
+  color: var(--lg-ink);
+  word-break: break-all;
+}
+
+/* Activity Timeline & Daily Draft */
+.ambra-timeline-tab-host {
+  width: 100%;
+}
+
+.ambra-activity-timeline {
+  gap: 18px;
+}
+
+.ambra-timeline-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ambra-timeline-date-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lg-muted);
+}
+
+.ambra-timeline-date-picker .ambra-input {
+  width: auto;
+}
+
+.ambra-timeline-privacy-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--lg-radius-inner);
+  background: var(--lg-nudge-bg);
+  border: 1px solid var(--lg-hairline);
+}
+
+.ambra-timeline-privacy-info,
+.ambra-timeline-privacy-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ambra-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-timeline-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-timeline-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ambra-timeline-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ambra-timeline-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lg-ink);
+}
+
+.ambra-mode-badge,
+.ambra-merged-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--lg-capsule-radius);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ambra-mode-badge.is-vlm {
+  background: var(--lg-chip-purple-bg);
+  color: var(--lg-chip-purple-ink);
+}
+
+.ambra-mode-badge.is-l0 {
+  background: var(--lg-surface-subtle);
+  border: 1px solid var(--lg-hairline);
+  color: var(--lg-muted);
+}
+
+.ambra-merged-badge {
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent-ink);
+}
+
+.ambra-timeline-topic {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--lg-ink);
+}
+
+.ambra-timeline-summary {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--lg-ink);
+}
+
+.ambra-focus-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ambra-focus-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lg-muted);
+  white-space: nowrap;
+}
+
+.ambra-stuck-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  font-size: 12.5px;
+  color: #b45309;
+}
+
+.ambra-workbench[data-theme="dark"] .ambra-stuck-banner {
+  color: #fcd34d;
+}
+
+.ambra-timeline-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ambra-timeline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-draft-generator {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambra-draft-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-draft-path-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ambra-draft-path-field {
+  flex: 1 1 260px;
+}
+
+.ambra-draft-textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  color: var(--lg-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
