@@ -307,6 +307,14 @@ export function quickCaptureSave(
   });
 }
 
+export function petSetDesktopWindow(open: boolean): Promise<boolean> {
+  return invoke<boolean>("pet_set_desktop_window", { open });
+}
+
+export function petIsDesktopWindowOpen(): Promise<boolean> {
+  return invoke<boolean>("pet_is_desktop_window_open");
+}
+
 /* ---------- 4. Screen Sense Commands ---------- */
 
 export function screenGetStatus(): Promise<ScreenSenseStatusDto> {
