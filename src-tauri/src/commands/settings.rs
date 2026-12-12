@@ -1,4 +1,6 @@
-use ambra_core::dto::{AiTestConnectionReceipt, OllamaDetectReceipt};
+use ambra_core::dto::{
+    AiTestConnectionReceipt, BridgeConnectionInfo, BridgeTokenReceipt, OllamaDetectReceipt,
+};
 use ambra_core::{AiSlotConfig, AmbraError, AppConfig};
 use tauri::State;
 
@@ -60,6 +62,20 @@ pub async fn ai_detect_local_ollama(
     base_url: Option<String>,
 ) -> Result<OllamaDetectReceipt, AmbraError> {
     Ok(state.detect_local_ollama(base_url).await)
+}
+
+#[tauri::command]
+pub async fn bridge_get_connection_info(
+    state: State<'_, AppState>,
+) -> Result<BridgeConnectionInfo, AmbraError> {
+    state.bridge_connection_info().await
+}
+
+#[tauri::command]
+pub async fn bridge_regenerate_token(
+    state: State<'_, AppState>,
+) -> Result<BridgeTokenReceipt, AmbraError> {
+    state.bridge_regenerate_token().await
 }
 
 impl AppState {

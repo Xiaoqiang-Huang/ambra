@@ -26,6 +26,7 @@ ambra-vision = { path = "crates/ambra-vision" }
 ambra-companion = { path = "crates/ambra-companion" }
 
 async-trait = "0.1"
+axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 hex = "0.4"
@@ -71,11 +72,15 @@ ambra-ai = { workspace = true }
 ambra-memory = { workspace = true }
 ambra-vision = { workspace = true }
 ambra-companion = { workspace = true }
+axum = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
+hex = { workspace = true }
 keyring = { workspace = true }
+regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 tauri-plugin-global-shortcut = { workspace = true }
@@ -83,6 +88,8 @@ tauri-plugin-notification = { workspace = true }
 tauri-plugin-shell = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 tokio = { workspace = true }
+ulid = { workspace = true }
 
 [dev-dependencies]
+reqwest = { workspace = true }
 tempfile = { workspace = true }
