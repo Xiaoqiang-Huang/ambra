@@ -139,7 +139,7 @@ export interface ThemePackDto {
   backgroundPath: string | null;
 }
 
-export type PetRenderer = "sprite" | "live2d";
+export type PetRenderer = "sprite" | "spritesheet" | "live2d";
 
 export interface PetEffects {
   hologram: boolean;
@@ -151,6 +151,23 @@ export interface PetLines {
   idle: string[];
   pat: string[];
   poke: string[];
+}
+
+export interface PetSpriteSheetRow {
+  row: number;
+  frames: number;
+}
+
+export interface PetSpriteSheetSpec {
+  image: string;
+  cols: number;
+  rows: number;
+  frameWidth: number;
+  frameHeight: number;
+  fps: number;
+  states: Record<string, PetSpriteSheetRow>;
+  sound?: string | null;
+  pixelated?: boolean;
 }
 
 export interface PetManifest {
@@ -165,6 +182,7 @@ export interface PetManifest {
     width: number;
     height: number;
   } | null;
+  spritesheet?: PetSpriteSheetSpec | null;
   live2d?: { model: string; scale: number } | null;
   effects?: PetEffects | null;
   lines?: Partial<PetLines> | null;
@@ -174,6 +192,8 @@ export interface PetPackDto {
   manifest: PetManifest;
   dir: string;
   statePaths: Record<string, string>;
+  spritesheetPath?: string | null;
+  soundPath?: string | null;
   modelPath: string | null;
 }
 

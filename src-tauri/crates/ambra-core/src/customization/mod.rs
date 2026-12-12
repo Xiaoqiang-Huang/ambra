@@ -17,7 +17,7 @@ pub use css::sanitize_theme_css;
 pub use pet::{
     create_pet_from_images, delete_pet, install_pet_from_dir, list_pets, write_pet_template,
     PetCreateRequest, PetEffects, PetLines, PetLive2dSpec, PetManifest, PetPackDto, PetRenderer,
-    PetSpriteSpec, PET_EMOTIONS,
+    PetSpriteSheetRow, PetSpriteSheetSpec, PetSpriteSpec, PET_EMOTIONS,
 };
 pub use theme::{
     delete_theme, install_theme_from_dir, list_themes, read_theme_css, save_theme,
