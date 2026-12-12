@@ -13,7 +13,7 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { useVaultStore } from "../../stores/vaultStore";
 
 export interface OnboardingWizardProps {
-  theme?: "light" | "dark";
+  theme?: "light" | "dark" | "anime";
   onComplete: () => void;
 }
 

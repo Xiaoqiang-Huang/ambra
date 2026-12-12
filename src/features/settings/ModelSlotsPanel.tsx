@@ -12,8 +12,8 @@ import type {
 import { useSettingsStore } from "../../stores/settingsStore";
 
 export interface ModelSlotsPanelProps {
-  theme?: "light" | "dark";
-  onThemeChange?: (theme: "light" | "dark") => void;
+  theme?: "light" | "dark" | "anime";
+  onThemeChange?: (theme: "light" | "dark" | "anime") => void;
 }
 
 const SLOT_META: { id: AiSlotName; title: string; desc: string }[] = [
@@ -131,7 +131,11 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
 
   const handleThemeSelect = async (nextTheme: ThemeMode) => {
     await updateSettings({ theme: nextTheme });
-    if (nextTheme === "light" || nextTheme === "dark") {
+    if (
+      nextTheme === "light" ||
+      nextTheme === "dark" ||
+      nextTheme === "anime"
+    ) {
       onThemeChange?.(nextTheme);
     }
   };
@@ -194,6 +198,7 @@ export const ModelSlotsPanel: React.FC<ModelSlotsPanelProps> = ({
             >
               <option value="light">暖羊皮纸 · 琥珀浅色 (Light)</option>
               <option value="dark">黑曜石树脂 · 蜜珀深色 (Dark)</option>
+              <option value="anime">次元樱珀 · 动漫赛璐璐 (Anime)</option>
               <option value="system">跟随系统（System）</option>
             </select>
           </label>

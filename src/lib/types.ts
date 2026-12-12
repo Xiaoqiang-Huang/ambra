@@ -20,7 +20,7 @@ export interface AmbraError {
 
 /* ---------- Settings & AI Configuration ---------- */
 
-export type ThemeMode = "light" | "dark" | "system";
+export type ThemeMode = "light" | "dark" | "anime" | "system";
 export type LanguageCode = "zh-CN" | "en-US";
 export type AiProviderKind = "openai" | "anthropic" | "ollama" | "disabled";
 export type AiSlotName = "chat" | "background" | "vision" | "embedding";

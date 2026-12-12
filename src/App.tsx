@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Brain,
+  Cat,
   FileText,
   Moon,
   Network,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -18,6 +20,7 @@ import { ToastContainer } from "./components";
 import { ChatCabin } from "./features/companion";
 import { MemoryWorkbench } from "./features/memory";
 import { OnboardingWizard } from "./features/onboarding/OnboardingWizard";
+import { DesktopPetWidget } from "./features/pet";
 import { QuickCaptureCapsule } from "./features/quick-capture";
 import { SettingsWorkbench } from "./features/settings";
 import { ActivityTimeline } from "./features/timeline";
@@ -30,6 +33,7 @@ import {
 } from "./features/vault";
 import type { ScreenSenseStatusDto } from "./lib/types";
 import { useMemoryStore } from "./stores/memoryStore";
+import { usePetStore } from "./stores/petStore";
 import { useScreenSenseStore } from "./stores/screenSenseStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useVaultStore } from "./stores/vaultStore";
@@ -44,8 +48,8 @@ export type AmbraNavTab =
   | "settings";
 
 export type CabinMode = "expanded" | "ribbon" | "collapsed";
-export type AmbraTheme = "light" | "dark";
-export type AppRoute = "main" | "quick-capture";
+export type AmbraTheme = "light" | "dark" | "anime";
+export type AppRoute = "main" | "quick-capture" | "desktop-pet";
 
 export interface CenterViewSlotContext {
   activeTab: AmbraNavTab;
@@ -131,8 +135,14 @@ export function detectAppRoute(
   if (params.get("window") === "quick-capture") {
     return "quick-capture";
   }
+  if (params.get("window") === "desktop-pet") {
+    return "desktop-pet";
+  }
   if (hash === "#/quick-capture" || hash.startsWith("#/quick-capture?")) {
     return "quick-capture";
+  }
+  if (hash === "#/desktop-pet" || hash.startsWith("#/desktop-pet?")) {
+    return "desktop-pet";
   }
   return "main";
 }
@@ -186,11 +196,14 @@ export function App({
   >(undefined);
   const pendingCandidateCount = useMemoryStore((s) => s.pendingCount);
   const storeScreenStatus = useScreenSenseStore((s) => s.status);
+  const petVisible = usePetStore((s) => s.visible);
+  const setPetVisible = usePetStore((s) => s.setVisible);
+  const setPetMinimized = usePetStore((s) => s.setMinimized);
 
   const route = initialRoute ?? detectAppRoute();
 
   useEffect(() => {
-    if (!autoBootstrap || route === "quick-capture") {
+    if (!autoBootstrap || route === "quick-capture" || route === "desktop-pet") {
       return;
     }
 
@@ -205,7 +218,11 @@ export function App({
         if (initialOnboardingCompleted === undefined) {
           setOnboardingDone(cfg.onboardingCompleted);
         }
-        if (cfg.theme === "light" || cfg.theme === "dark") {
+        if (
+          cfg.theme === "light" ||
+          cfg.theme === "dark" ||
+          cfg.theme === "anime"
+        ) {
           setTheme(cfg.theme);
         }
         if (cfg.vaultPath) {
@@ -311,7 +328,7 @@ export function App({
   );
 
   useEffect(() => {
-    if (route === "quick-capture") return;
+    if (route === "quick-capture" || route === "desktop-pet") return;
 
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       const hasMod = e.ctrlKey || e.metaKey;
@@ -350,7 +367,21 @@ export function App({
 
   const toggleTheme = () => {
     setTheme((prev) => {
-      const next = prev === "light" ? "dark" : "light";
+      const next: AmbraTheme = prev === "light" ? "dark" : "light";
+      if (useSettingsStore.getState().config) {
+        void useSettingsStore.getState().updateSettings({ theme: next });
+      }
+      return next;
+    });
+  };
+
+  const toggleAnimeTheme = () => {
+    setTheme((prev) => {
+      const next: AmbraTheme = prev === "anime" ? "light" : "anime";
+      if (next === "anime") {
+        setPetVisible(true);
+        setPetMinimized(false);
+      }
       if (useSettingsStore.getState().config) {
         void useSettingsStore.getState().updateSettings({ theme: next });
       }
@@ -361,6 +392,14 @@ export function App({
   if (route === "quick-capture") {
     const customQuickCapture = resolveSlot(QuickCaptureRoute, { theme });
     return customQuickCapture ?? <QuickCaptureCapsule theme={theme} />;
+  }
+
+  if (route === "desktop-pet") {
+    return (
+      <div className="ambra-desktop-pet-route" data-theme={theme}>
+        <DesktopPetWidget theme={theme} standalone />
+      </div>
+    );
   }
 
   if (!onboardingDone) {
@@ -583,6 +622,35 @@ export function App({
             </button>
             <button
               type="button"
+              className={`ambra-icon-btn${theme === "anime" ? " is-active" : ""}`}
+              aria-label="切换动漫主题"
+              title={
+                theme === "anime"
+                  ? "退出次元樱珀动漫主题"
+                  : "切换至次元樱珀动漫主题 (Anime)"
+              }
+              onClick={toggleAnimeTheme}
+            >
+              <Palette size={15} />
+            </button>
+            <button
+              type="button"
+              className={`ambra-icon-btn${petVisible ? " is-active" : ""}`}
+              aria-label="显示或隐藏动漫桌宠"
+              title={petVisible ? "隐藏琥珀酱桌宠" : "召唤琥珀酱动漫桌宠"}
+              onClick={() => {
+                if (petVisible) {
+                  setPetVisible(false);
+                } else {
+                  setPetVisible(true);
+                  setPetMinimized(false);
+                }
+              }}
+            >
+              <Cat size={15} />
+            </button>
+            <button
+              type="button"
               className="ambra-icon-btn"
               aria-label="切换明暗主题"
               title={theme === "light" ? "切换到暗色主题" : "切换到亮色主题"}
@@ -739,6 +807,13 @@ export function App({
           </>
         )}
       </aside>
+
+      <DesktopPetWidget
+        theme={theme}
+        autoSubscribe={Boolean(storeScreenStatus) || pendingCandidateCount > 0}
+        onNavigateTab={(tab) => setActiveTab(tab)}
+        onExpandCompanionCabin={() => setCabinMode("expanded")}
+      />
 
       <QuickSwitcher
         open={quickSwitcherOpen}

@@ -137,6 +137,139 @@ body,
     inset 0 1px 0 rgba(255, 248, 236, 0.08);
 }
 
+/* ==========================================================================
+   Anime Sakura Cel-Glass Theme ("次元樱珀" — Pastel Daylight Cel-Shaded UI)
+   ========================================================================== */
+.ambra-workbench[data-theme="anime"],
+.ambra-quick-capture-shell[data-theme="anime"] {
+  color-scheme: light;
+  --lg-canvas: #FFF4F9;
+  --lg-stage-tray: rgba(255, 250, 253, 0.72);
+  --lg-paper: #FFFFFF;
+  --lg-paper-elevated: #FFFFFF;
+  --lg-card-bg: rgba(255, 252, 254, 0.92);
+  --lg-wing-bg: rgba(255, 247, 252, 0.88);
+  --lg-bezel-highlight: rgba(255, 255, 255, 0.96);
+  --lg-nebula-a: rgba(255, 112, 166, 0.22);
+  --lg-nebula-b: rgba(82, 196, 247, 0.18);
+  --lg-nebula-c: rgba(255, 198, 109, 0.18);
+  --lg-ink: #241826;
+  --lg-muted: #75586C;
+  --lg-subtle-ink: #A38499;
+  --lg-hairline: rgba(228, 92, 146, 0.17);
+  --lg-hairline-strong: rgba(228, 92, 146, 0.3);
+  --lg-accent: #E4548C;
+  --lg-accent-bright: #FF6CA5;
+  --lg-accent-soft: rgba(228, 84, 140, 0.12);
+  --lg-accent-border: rgba(228, 84, 140, 0.34);
+  --lg-accent-ink: #9E2458;
+  --lg-fab-bg: rgba(228, 84, 140, 0.15);
+  --lg-fab-ink: #8C1D4D;
+  --lg-surface-subtle: rgba(228, 84, 140, 0.055);
+  --lg-surface-hover: rgba(228, 84, 140, 0.11);
+  --lg-nudge-bg: #FFF3F8;
+  --lg-chip-bg: rgba(228, 84, 140, 0.12);
+  --lg-chip-ink: #A12358;
+  --lg-chip-purple-bg: rgba(74, 178, 232, 0.14);
+  --lg-chip-purple-ink: #0F6A9C;
+  --lg-user-bubble-bg: #46263F;
+  --lg-user-bubble-ink: #FFF7FB;
+  --lg-shadow-paper:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 3px 0 rgba(228, 84, 140, 0.14),
+    0 18px 42px -12px rgba(206, 76, 130, 0.14),
+    0 0 0 1.5px rgba(228, 84, 140, 0.22);
+  --lg-shadow-capsule:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 0 rgba(228, 84, 140, 0.18),
+    0 18px 40px -10px rgba(206, 76, 130, 0.2),
+    0 0 0 1.5px rgba(228, 84, 140, 0.28);
+}
+
+/* Cel-Shaded Halftone Dot Pattern & Visual-Novel Accents in Anime Theme */
+.ambra-workbench[data-theme="anime"]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.36;
+  background-image: radial-gradient(
+    rgba(232, 93, 148, 0.16) 1.1px,
+    transparent 1.1px
+  );
+  background-size: 18px 18px;
+  mask-image: linear-gradient(155deg, rgba(0, 0, 0, 0.85) 0%, transparent 58%);
+  -webkit-mask-image: linear-gradient(155deg, rgba(0, 0, 0, 0.85) 0%, transparent 58%);
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-left-wing,
+.ambra-workbench[data-theme="anime"] .ambra-center-stage,
+.ambra-workbench[data-theme="anime"] .ambra-right-cabin {
+  border-width: 1.5px;
+  border-color: rgba(228, 84, 140, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 0 rgba(228, 84, 140, 0.1);
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-brand-mark {
+  background: linear-gradient(140deg, #ff85b5 0%, #e4548c 55%, #ffb347 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.7),
+    0 2px 0 rgba(182, 48, 102, 0.28),
+    0 4px 12px rgba(228, 84, 140, 0.28);
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-orb-core {
+  background: radial-gradient(
+    circle at 30% 26%,
+    #ffffff 0%,
+    #ffd7e8 26%,
+    #ff79ae 58%,
+    #e4548c 84%,
+    #ffb347 100%
+  );
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.85),
+    0 4px 14px rgba(228, 84, 140, 0.34);
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-nav-item.is-active {
+  border-width: 1.5px;
+  border-color: rgba(228, 84, 140, 0.34);
+  box-shadow: 0 2px 0 rgba(228, 84, 140, 0.15);
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-primary-btn {
+  background: linear-gradient(180deg, #ff74ab 0%, #e4548c 100%);
+  border: 1.5px solid #b52d63;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 0 rgba(181, 45, 99, 0.35);
+}
+
+/* VN-Style Assistant Nameplate Badge in Anime Theme */
+.ambra-workbench[data-theme="anime"] .ambra-turn-group.is-assistant::before {
+  content: "✦ 琥珀 · Ambra";
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 1px 8px;
+  margin-bottom: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(228, 84, 140, 0.16), rgba(82, 196, 247, 0.16));
+  border: 1px solid rgba(228, 84, 140, 0.3);
+  color: #9e2458;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.ambra-workbench[data-theme="anime"] .ambra-bubble.is-assistant {
+  border: 1.5px solid rgba(228, 84, 140, 0.24);
+  box-shadow: 0 2px 0 rgba(228, 84, 140, 0.1);
+}
+
 /* Fixed GPU-Safe Micro-Grain Film Overlay (breaks flat digital sterility) */
 .ambra-workbench::after {
   content: "";

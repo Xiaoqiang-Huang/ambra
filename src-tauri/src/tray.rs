@@ -8,6 +8,7 @@ use crate::state::AppState;
 pub const TRAY_ID: &str = "ambra-tray";
 pub const MENU_OPEN_ID: &str = "open";
 pub const MENU_QUICK_CAPTURE_ID: &str = "quick_capture";
+pub const MENU_DESKTOP_PET_ID: &str = "desktop_pet";
 pub const MENU_PAUSE_30M_ID: &str = "pause_30m";
 pub const MENU_RESUME_SCREEN_ID: &str = "resume_screen";
 pub const MENU_QUIT_ID: &str = "quit";
@@ -16,6 +17,13 @@ pub fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, is_paused: bool) -> tauri
     let open = MenuItem::with_id(app, MENU_OPEN_ID, "打开 Ambra", true, None::<&str>)?;
     let quick_capture =
         MenuItem::with_id(app, MENU_QUICK_CAPTURE_ID, "闪念胶囊", true, None::<&str>)?;
+    let desktop_pet = MenuItem::with_id(
+        app,
+        MENU_DESKTOP_PET_ID,
+        "召唤/收起桌面琥珀酱",
+        true,
+        None::<&str>,
+    )?;
     let screen_toggle = if is_paused {
         MenuItem::with_id(
             app,
@@ -40,7 +48,15 @@ pub fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, is_paused: bool) -> tauri
 
     Menu::with_items(
         app,
-        &[&open, &quick_capture, &sep1, &screen_toggle, &sep2, &quit],
+        &[
+            &open,
+            &quick_capture,
+            &desktop_pet,
+            &sep1,
+            &screen_toggle,
+            &sep2,
+            &quit,
+        ],
     )
 }
 
@@ -84,6 +100,29 @@ pub fn show_quick_capture_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+pub fn set_desktop_pet_window_open<R: Runtime>(app: &AppHandle<R>, open: bool) -> bool {
+    if let Some(window) = app.get_webview_window("desktop-pet") {
+        if open {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_always_on_top(true);
+            return true;
+        } else {
+            let _ = window.hide();
+            return false;
+        }
+    }
+    false
+}
+
+pub fn toggle_desktop_pet_window<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if let Some(window) = app.get_webview_window("desktop-pet") {
+        let visible = window.is_visible().unwrap_or(false);
+        return set_desktop_pet_window_open(app, !visible);
+    }
+    false
+}
+
 pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = build_tray_menu(app.handle(), false)?;
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -96,6 +135,9 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             MENU_QUICK_CAPTURE_ID => {
                 toggle_quick_capture_window(app);
+            }
+            MENU_DESKTOP_PET_ID => {
+                let _ = toggle_desktop_pet_window(app);
             }
             MENU_PAUSE_30M_ID => {
                 let state = app.state::<AppState>();
@@ -217,7 +259,8 @@ pub fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                 let _ = window.hide();
             }
         }
-        ("quick-capture", WindowEvent::CloseRequested { api, .. }) => {
+        ("quick-capture", WindowEvent::CloseRequested { api, .. })
+        | ("desktop-pet", WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.hide();
         }
