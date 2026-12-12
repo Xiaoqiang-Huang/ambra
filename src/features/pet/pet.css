@@ -255,17 +255,22 @@
 
 .ambra-pet-character-wrap {
   position: relative;
-  width: 158px;
-  height: 164px;
+  width: 172px;
+  height: 196px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+}
+
+.ambra-pet-dock.is-standalone .ambra-pet-character-wrap {
+  width: 196px;
+  height: 220px;
 }
 
 .ambra-pet-avatar-stage {
   position: relative;
-  width: 154px;
-  height: 162px;
+  width: 100%;
+  height: 100%;
   animation: ambra-pet-idle-float 3.8s ease-in-out infinite;
 }
 
@@ -464,127 +469,202 @@
 }
 
 /* ==========================================================================
-   Built-in basketball-trainee mascot — per-emotion basketball choreography
+   Built-in realistic basketball-trainee sprite — 3D parallax & subtle choreography
    ========================================================================== */
 
 .ambra-mascot-stage {
   animation: none;
 }
 
-.ambra-mascot-shadow {
-  fill: rgba(30, 24, 18, 0.16);
+.ambra-real-pet-stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
 }
 
-.ambra-mascot-body,
-.ambra-mascot-ball {
-  transform-box: fill-box;
+.ambra-real-pet-floor-shadow {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 82px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(16, 12, 8, 0.3) 0%,
+    rgba(16, 12, 8, 0) 74%
+  );
+  pointer-events: none;
+}
+
+.ambra-pet-dock[data-theme="dark"] .ambra-real-pet-floor-shadow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.48) 0%,
+    rgba(0, 0, 0, 0) 74%
+  );
+}
+
+.ambra-real-pet-parallax {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: transform 140ms ease-out;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.ambra-real-pet-figure {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   transform-origin: 50% 100%;
 }
 
-.ambra-mascot-ball {
-  transform-origin: center;
+.ambra-real-pet-img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 6px 12px rgba(20, 15, 10, 0.24));
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
-.ambra-mascot-body.is-bob {
-  animation: ambra-mascot-bob 1.8s ease-in-out infinite;
+.ambra-real-pet-figure.is-dribble {
+  animation: ambra-real-dribble 1.5s ease-in-out infinite;
 }
 
-.ambra-mascot-body.is-bob-fast {
-  animation: ambra-mascot-bob 0.7s ease-in-out infinite;
+.ambra-real-pet-figure.is-spin {
+  animation: ambra-real-groove 1.05s ease-in-out infinite;
 }
 
-.ambra-mascot-body.is-groove {
-  animation: ambra-mascot-groove 0.8s ease-in-out infinite;
+.ambra-real-pet-figure.is-spin-slow {
+  animation: ambra-real-breathe 3.2s ease-in-out infinite;
 }
 
-.ambra-mascot-body.is-lean {
-  transform: rotate(-5deg);
-  animation: ambra-mascot-breathe 3.2s ease-in-out infinite;
+.ambra-real-pet-figure.is-crossover {
+  animation: ambra-real-crossover 0.9s ease-in-out infinite;
 }
 
-.ambra-mascot-ball.is-dribble {
-  animation: ambra-mascot-dribble 0.9s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+.ambra-real-pet-figure.is-aim {
+  animation: ambra-real-breathe 2.6s ease-in-out infinite;
 }
 
-.ambra-mascot-ball.is-crossover {
-  animation: ambra-mascot-crossover 0.8s ease-in-out infinite;
+.ambra-real-pet-figure.is-hug {
+  animation: ambra-real-shy 2.2s ease-in-out infinite;
 }
 
-.ambra-mascot-ball.is-spin {
-  animation: ambra-mascot-spin 0.6s linear infinite;
+.ambra-real-pet-figure.is-rest {
+  animation: ambra-real-sleepy 3.6s ease-in-out infinite;
 }
 
-.ambra-mascot-ball.is-spin-slow {
-  animation: ambra-mascot-spin 1.8s linear infinite;
+.ambra-real-pet-indicator {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  z-index: 4;
+  pointer-events: none;
 }
 
-.ambra-mascot-ball.is-aim {
-  animation: ambra-mascot-aim 2.4s ease-in-out infinite;
+.ambra-real-pet-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--pet-paper) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pet-accent) 26%, transparent);
 }
 
-.ambra-mascot-ball-shadow {
-  fill: rgba(30, 24, 18, 0.18);
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ambra-mascot-ball-shadow 0.9s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+.ambra-real-pet-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--pet-accent);
+  animation: ambra-mascot-dots 1.3s ease-in-out infinite;
 }
 
-.ambra-mascot-zzz {
-  animation: ambra-mascot-zzz 2.4s ease-in-out infinite;
-}
-
-.ambra-mascot-dots circle {
-  animation: ambra-mascot-dots 1.4s ease-in-out infinite;
-}
-
-.ambra-mascot-dots circle:nth-child(2) {
+.ambra-real-pet-dots span:nth-child(2) {
   animation-delay: 0.2s;
 }
 
-.ambra-mascot-dots circle:nth-child(3) {
+.ambra-real-pet-dots span:nth-child(3) {
   animation-delay: 0.4s;
 }
 
-@keyframes ambra-mascot-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-1.6px); }
+.ambra-real-pet-zzz {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pet-muted);
+  animation: ambra-mascot-zzz 2.4s ease-in-out infinite;
 }
 
-@keyframes ambra-mascot-groove {
-  0%, 100% { transform: rotate(-3deg) translateY(0); }
-  50% { transform: rotate(3deg) translateY(-2px); }
+.ambra-real-pet-hit {
+  position: absolute;
+  left: 16%;
+  width: 68%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  z-index: 3;
 }
 
-@keyframes ambra-mascot-breathe {
-  0%, 100% { transform: rotate(-5deg) scaleY(1); }
-  50% { transform: rotate(-5deg) scaleY(0.985); }
+.ambra-real-pet-hit:focus-visible {
+  outline: 2px solid var(--pet-accent);
+  outline-offset: -2px;
+  border-radius: 10px;
 }
 
-@keyframes ambra-mascot-dribble {
-  0%, 100% { transform: translateY(-24px); }
-  48% { transform: translateY(0) scale(1, 1); }
-  55% { transform: translateY(0) scale(1.08, 0.9); }
+.ambra-real-pet-hit-head {
+  top: 0;
+  height: 34%;
+  cursor: grab;
 }
 
-@keyframes ambra-mascot-ball-shadow {
-  0%, 100% { transform: scale(0.6); opacity: 0.5; }
-  50% { transform: scale(1.1); opacity: 1; }
+.ambra-real-pet-hit-body {
+  top: 34%;
+  height: 66%;
+  cursor: pointer;
 }
 
-@keyframes ambra-mascot-crossover {
-  0%, 100% { transform: translate(-22px, -16px); }
-  25% { transform: translate(0, 0) scale(1.08, 0.9); }
-  50% { transform: translate(22px, -16px); }
-  75% { transform: translate(0, 0) scale(1.08, 0.9); }
+@keyframes ambra-real-dribble {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-2.5px) scaleY(1.012); }
 }
 
-@keyframes ambra-mascot-spin {
-  to { transform: rotate(360deg); }
+@keyframes ambra-real-groove {
+  0%, 100% { transform: rotate(-1.6deg) translateY(0); }
+  50% { transform: rotate(1.6deg) translateY(-3.5px); }
 }
 
-@keyframes ambra-mascot-aim {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+@keyframes ambra-real-crossover {
+  0%, 100% { transform: translateX(-2px) translateY(0); }
+  25% { transform: translateX(0) translateY(-2.5px) scaleY(1.01); }
+  50% { transform: translateX(2px) translateY(0); }
+  75% { transform: translateX(0) translateY(-2.5px) scaleY(1.01); }
+}
+
+@keyframes ambra-real-breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.012); }
+}
+
+@keyframes ambra-real-shy {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50% { transform: rotate(1.2deg); }
+}
+
+@keyframes ambra-real-sleepy {
+  0%, 100% { transform: rotate(-1.8deg) scaleY(1); }
+  50% { transform: rotate(-0.6deg) scaleY(0.988); }
 }
 
 @keyframes ambra-mascot-zzz {
@@ -632,10 +712,53 @@
 .ambra-sprite-pet-img {
   display: block;
   max-width: 100%;
-  max-height: 160px;
+  max-height: 192px;
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+.ambra-spritesheet-figure {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.ambra-spritesheet-canvas {
+  height: 100%;
+  max-height: 192px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 6px 12px rgba(20, 15, 10, 0.22));
+}
+
+.ambra-spritesheet-pet.is-hologram .ambra-spritesheet-canvas {
+  opacity: 0.84;
+  filter: drop-shadow(0 0 6px rgba(80, 220, 255, 0.75))
+    drop-shadow(0 0 16px rgba(80, 200, 255, 0.35)) saturate(1.1) hue-rotate(-8deg);
+  animation: ambra-holo-flicker 4.2s steps(1, end) infinite;
+}
+
+.ambra-spritesheet-sound-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--pet-paper) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pet-accent) 28%, transparent);
+  color: var(--pet-accent-ink);
+  cursor: pointer;
+}
+
+.ambra-spritesheet-sound-btn:hover {
+  background: var(--pet-accent);
+  color: #ffffff;
 }
 
 /* Hologram projection: translucency, cyan rim glow and drifting scanlines (no pedestal) */
@@ -683,13 +806,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambra-mascot-body,
-  .ambra-mascot-ball,
-  .ambra-mascot-ball-shadow,
-  .ambra-mascot-zzz,
-  .ambra-mascot-dots circle,
+  .ambra-real-pet-figure,
+  .ambra-real-pet-zzz,
+  .ambra-real-pet-dots span,
   .ambra-sprite-pet-figure,
   .ambra-sprite-pet-img,
+  .ambra-spritesheet-canvas,
   .ambra-sprite-pet-figure::after {
     animation: none !important;
   }
