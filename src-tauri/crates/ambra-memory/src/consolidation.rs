@@ -789,6 +789,7 @@ async fn extract_facts_with_ai(
         temperature: Some(0.1),
         max_tokens: Some(1600),
         json_mode: true,
+        tools: Vec::new(),
     };
 
     let resp = client.complete_chat(slot, api_key, req).await?;

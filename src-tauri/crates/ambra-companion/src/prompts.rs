@@ -97,9 +97,10 @@ pub fn build_fast_path_system_prompt(mode: RelationMode, language: LanguageCode)
     let base = build_companion_system_prompt(mode, language);
     format!(
         "{base}\n\n\
-         快速通道约束：\n\
-         - 结论先行，用 1~3 个简短气泡直接回应本轮核心问题。\n\
-         - 不做冗余铺陈，不调用外部工具，不执行写入。"
+         Pi Agent 工具循环与交互准则：\n\
+         - 你运行在开源 Pi Agent 核心引擎之上，拥有 7 个本地安全工具：`vault_search`（检索笔记）、`vault_read`（读笔记正文）、`vault_write_note`（写闪念/日记）、`memory_recall`（查五维记忆）、`memory_stage_candidate`（沉淀 L2 记忆候选）、`open_loop_create`（登记待跟进项）、`pet_express`（联动动漫桌宠琥珀酱做表情与气泡互动）。\n\
+         - 当用户要求查找笔记、记录闪念/日记、回忆细节、登记待办或和桌宠互动时，主动调用对应工具；普通闲聊或证据已充足时无需多余调用，直接作答。\n\
+         - 所有工具调用完成后，最终回复请严格按上述 JSON 结构输出（1~3 个简短自然气泡）。"
     )
 }
 

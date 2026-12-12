@@ -3,10 +3,12 @@ import { create } from "zustand";
 import {
   chatCancelTurn,
   chatCreateSession,
+  chatFollowupTurn,
   chatGetMessages,
   chatInterjectRoundtable,
   chatListSessions,
   chatSendMessage,
+  chatSteerTurn,
   companionGetState,
   companionListOpenLoops,
   companionResolveLoop,
@@ -34,6 +36,14 @@ export interface StreamingDeltaItem {
   text: string;
 }
 
+export interface PiToolTraceItem {
+  toolCallId: string;
+  toolName: string;
+  toolLabel: string;
+  status: "running" | "done" | "error";
+  preview?: string;
+}
+
 export interface DispatchingQueueState {
   turnId: string;
   sessionId: string;
@@ -58,6 +68,8 @@ export interface CompanionStoreState {
   activeTurnId: string | null;
   turnPhase: TurnPhase | null;
   streamingDeltas: StreamingDeltaItem[];
+  activeToolTraces: PiToolTraceItem[];
+  toolTracesByMessageId: Record<string, PiToolTraceItem[]>;
   turnError: string | null;
   dispatchingQueue: DispatchingQueueState | null;
   interruptedUnreadBubbles: string[];
@@ -92,6 +104,8 @@ export interface CompanionStoreState {
     contextDocPath?: string,
   ) => Promise<string | null>;
   interjectRoundtable: (text: string) => Promise<boolean>;
+  steerActiveTurn: (text: string) => Promise<boolean>;
+  followupActiveTurn: (text: string) => Promise<boolean>;
   cancelActiveTurn: () => Promise<void>;
   subscribeCompanionEvents: () => Promise<UnlistenFn>;
 }
@@ -129,6 +143,8 @@ const INITIAL_STATE = {
   activeTurnId: null as string | null,
   turnPhase: null as TurnPhase | null,
   streamingDeltas: [] as StreamingDeltaItem[],
+  activeToolTraces: [] as PiToolTraceItem[],
+  toolTracesByMessageId: {} as Record<string, PiToolTraceItem[]>,
   turnError: null as string | null,
   dispatchingQueue: null as DispatchingQueueState | null,
   interruptedUnreadBubbles: [] as string[],
@@ -244,6 +260,16 @@ function handleTurnCompletePayload(
       ? payload.bubbles.filter((b) => b.length > 0)
       : [];
 
+    const finishedTraces =
+      curr.activeTurnId === payload.turnId ? curr.activeToolTraces : [];
+    const nextTracesMap =
+      finishedTraces.length > 0
+        ? {
+            ...curr.toolTracesByMessageId,
+            [`msg_${payload.turnId}`]: finishedTraces,
+          }
+        : curr.toolTracesByMessageId;
+
     return {
       companionState: nextState,
       openLoops:
@@ -255,6 +281,9 @@ function handleTurnCompletePayload(
       turnPhase: curr.activeTurnId === payload.turnId ? null : curr.turnPhase,
       streamingDeltas:
         curr.activeTurnId === payload.turnId ? [] : curr.streamingDeltas,
+      activeToolTraces:
+        curr.activeTurnId === payload.turnId ? [] : curr.activeToolTraces,
+      toolTracesByMessageId: nextTracesMap,
       turnError: null,
       dispatchingQueue:
         bubbles.length > 0
@@ -511,6 +540,7 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
         activeTurnId: receipt.turnId,
         turnPhase: mode === "roundtable" ? "roundtable" : "thinking",
         streamingDeltas: [],
+        activeToolTraces: [],
         interruptedUnreadBubbles: [],
         sending: false,
       });
@@ -537,6 +567,34 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
           { text: `【你的插话】${trimmed}` },
         ],
       }));
+      return true;
+    } catch (err) {
+      set({ turnError: formatAmbraError(err).message });
+      return false;
+    }
+  },
+
+  steerActiveTurn: async (text) => {
+    const turnId = get().activeTurnId;
+    const trimmed = text.trim();
+    if (!turnId || !trimmed) return false;
+    set({ turnError: null });
+    try {
+      await chatSteerTurn(turnId, trimmed);
+      return true;
+    } catch (err) {
+      set({ turnError: formatAmbraError(err).message });
+      return false;
+    }
+  },
+
+  followupActiveTurn: async (text) => {
+    const turnId = get().activeTurnId;
+    const trimmed = text.trim();
+    if (!turnId || !trimmed) return false;
+    set({ turnError: null });
+    try {
+      await chatFollowupTurn(turnId, trimmed);
       return true;
     } catch (err) {
       set({ turnError: formatAmbraError(err).message });
@@ -590,6 +648,7 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
         activeTurnId: null,
         turnPhase: null,
         streamingDeltas: [],
+        activeToolTraces: [],
         sending: false,
       });
     }
@@ -691,6 +750,44 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
               },
             };
           });
+        }),
+      ),
+      register(
+        listenAmbraEvent("pi:agent-event", (payload) => {
+          if (!payload || typeof payload !== "object") return;
+          if (payload.type === "tool_execution_start") {
+            set((state) => {
+              const exists = state.activeToolTraces.some(
+                (t) => t.toolCallId === payload.toolCallId,
+              );
+              if (exists) return {};
+              return {
+                activeTurnId: state.activeTurnId ?? payload.turnId,
+                activeToolTraces: [
+                  ...state.activeToolTraces,
+                  {
+                    toolCallId: payload.toolCallId,
+                    toolName: payload.toolName,
+                    toolLabel: payload.toolLabel || payload.toolName,
+                    status: "running",
+                  },
+                ],
+              };
+            });
+          } else if (payload.type === "tool_execution_end") {
+            set((state) => ({
+              activeToolTraces: state.activeToolTraces.map((t) =>
+                t.toolCallId === payload.toolCallId
+                  ? {
+                      ...t,
+                      toolLabel: payload.toolLabel || t.toolLabel,
+                      status: payload.isError ? "error" : "done",
+                      preview: payload.preview,
+                    }
+                  : t,
+              ),
+            }));
+          }
         }),
       ),
     ]);

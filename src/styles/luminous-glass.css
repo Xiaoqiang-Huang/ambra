@@ -3706,6 +3706,48 @@ body,
   font-size: 12px;
 }
 
+/* Pi Agent Live Tool Execution Trace Pills */
+.ambra-pi-trace-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.ambra-pi-trace-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--lg-capsule-radius);
+  font-family: var(--lg-font-mono);
+  font-size: 10.5px;
+  font-weight: 560;
+  background: var(--lg-accent-soft);
+  border: 1px solid var(--lg-accent-border);
+  color: var(--lg-accent-ink);
+}
+
+.ambra-pi-trace-pill.is-error {
+  background: rgba(239, 68, 68, 0.11);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #dc2626;
+}
+
+.ambra-spin {
+  animation: ambra-spin-kf 900ms linear infinite;
+}
+
+@keyframes ambra-spin-kf {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 
 /* ==========================================================================
    M4: Screen Sense Console, Consent Modal, Blacklist Editor & Timeline

@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowDown, BookMarked, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowDown,
+  BookMarked,
+  CheckCircle2,
+  Loader2,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
 import type { ChatMessageDto, ChatSendMode } from "../../lib/types";
 import type {
   DispatchingQueueState,
+  PiToolTraceItem,
   StreamingDeltaItem,
   TurnPhase,
 } from "../../stores/companionStore";
@@ -18,6 +27,8 @@ export interface BubbleStreamProps {
   activeTurnId?: string | null;
   turnPhase?: TurnPhase | null;
   streamingDeltas?: StreamingDeltaItem[];
+  activeToolTraces?: PiToolTraceItem[];
+  toolTracesByMessageId?: Record<string, PiToolTraceItem[]>;
   onOpenCitation?: (docPath: string) => void;
   onSelectStarter?: (prompt: string, mode?: ChatSendMode) => void;
 }
@@ -53,6 +64,8 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
   activeTurnId = null,
   turnPhase = null,
   streamingDeltas = [],
+  activeToolTraces = [],
+  toolTracesByMessageId = {},
   onOpenCitation,
   onSelectStarter,
 }) => {
@@ -158,6 +171,26 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
               />
             )}
 
+            {!isUser && (toolTracesByMessageId[msg.id]?.length ?? 0) > 0 && (
+              <div
+                className="ambra-pi-trace-row"
+                aria-label="Pi Agent 工具调用轨迹"
+                data-testid={`pi-trace-row-${msg.id}`}
+              >
+                {toolTracesByMessageId[msg.id].map((trace) => (
+                  <span
+                    key={trace.toolCallId}
+                    className={`ambra-pi-trace-pill is-${trace.status}`}
+                    title={trace.preview ?? trace.toolName}
+                  >
+                    <Wrench size={10} />
+                    <span>Pi · {trace.toolLabel}</span>
+                    {trace.status === "done" && <CheckCircle2 size={10} />}
+                  </span>
+                ))}
+              </div>
+            )}
+
             <div className="ambra-turn-bubbles">
               {msg.bubbles.map((bubble, idx) => (
                 <div
@@ -249,6 +282,29 @@ export const BubbleStream: React.FC<BubbleStreamProps> = ({
           className="ambra-turn-group is-assistant"
           data-testid="streaming-thinking-indicator"
         >
+          {activeToolTraces.length > 0 && (
+            <div
+              className="ambra-pi-trace-row"
+              data-testid="active-pi-tool-traces"
+              aria-label="Pi Agent 正在执行的工具"
+            >
+              {activeToolTraces.map((trace) => (
+                <span
+                  key={trace.toolCallId}
+                  className={`ambra-pi-trace-pill is-${trace.status}`}
+                  title={trace.preview ?? trace.toolName}
+                >
+                  {trace.status === "running" ? (
+                    <Loader2 size={10} className="ambra-spin" />
+                  ) : (
+                    <Wrench size={10} />
+                  )}
+                  <span>Pi · {trace.toolLabel}</span>
+                  {trace.status === "done" && <CheckCircle2 size={10} />}
+                </span>
+              ))}
+            </div>
+          )}
           {replyPreview ? (
             <div className="ambra-bubble is-assistant is-streaming">
               {replyPreview}

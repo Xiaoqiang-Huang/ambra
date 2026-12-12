@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Compass,
   FileText,
   Plus,
   Send,
@@ -36,6 +37,10 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({
   const activeTurnId = useCompanionStore((s) => s.activeTurnId);
   const turnPhase = useCompanionStore((s) => s.turnPhase);
   const streamingDeltas = useCompanionStore((s) => s.streamingDeltas);
+  const activeToolTraces = useCompanionStore((s) => s.activeToolTraces);
+  const toolTracesByMessageId = useCompanionStore(
+    (s) => s.toolTracesByMessageId,
+  );
   const turnError = useCompanionStore((s) => s.turnError);
   const dispatchingQueue = useCompanionStore((s) => s.dispatchingQueue);
   const isTypingBubble = useCompanionStore((s) => s.isTypingBubble);
@@ -49,6 +54,7 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({
   const createSession = useCompanionStore((s) => s.createSession);
   const selectSession = useCompanionStore((s) => s.selectSession);
   const sendMessage = useCompanionStore((s) => s.sendMessage);
+  const steerActiveTurn = useCompanionStore((s) => s.steerActiveTurn);
   const cancelActiveTurn = useCompanionStore((s) => s.cancelActiveTurn);
   const toggleShowInnerThought = useCompanionStore(
     (s) => s.toggleShowInnerThought,
@@ -253,6 +259,8 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({
         activeTurnId={activeTurnId}
         turnPhase={turnPhase}
         streamingDeltas={streamingDeltas}
+        activeToolTraces={activeToolTraces}
+        toolTracesByMessageId={toolTracesByMessageId}
         onOpenCitation={(docPath) => {
           void useEditorStore.getState().openDoc(docPath);
           onNavigateToEditor?.(docPath);
@@ -302,7 +310,7 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({
               onClick={() => setSendMode("auto")}
             >
               <Sparkles size={11} />
-              <span>Auto 智能</span>
+              <span>Pi 智能</span>
             </button>
             <button
               type="button"
@@ -357,6 +365,24 @@ export const ChatCabin: React.FC<ChatCabinProps> = ({
           />
 
           <div className="ambra-composer-actions">
+            {activeTurnId && draft.trim() && (
+              <button
+                type="button"
+                className="ambra-composer-chip is-active"
+                aria-label="Pi 实时纠偏插话"
+                title="不打断工具进度，向正在运行的 Pi Agent 注入实时纠偏指令 (Steer)"
+                onClick={() => {
+                  const text = draft.trim();
+                  if (!text) return;
+                  setDraft("");
+                  void steerActiveTurn(text);
+                }}
+              >
+                <Compass size={11} />
+                <span>插话纠偏</span>
+              </button>
+            )}
+
             {isBusy && (
               <button
                 type="button"

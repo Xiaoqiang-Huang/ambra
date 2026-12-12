@@ -3,17 +3,18 @@ use std::sync::Arc;
 
 use ambra_companion::{
     list_and_expire_loops, parse_open_loop_status_filter, resolve_open_loop, CompanionOrchestrator,
-    CompanionTurnInput, FastPathRouter,
+    CompanionTurnInput, FastPathRouter, PetExpressPayload,
 };
 use ambra_core::config::RelationMode;
 use ambra_core::dto::{
-    AssistantTurnPayload, ChatMessageDto, ChatSendMode, ChatSessionDto, ChatSessionMode,
-    CompanionStateDto, MessageOrigin, OpenLoopDto, OpenLoopStatus, QuickCaptureReceipt,
-    SendMessageReceipt, TurnCancelledPayload, TurnDeltaPayload, TurnErrorDetail, TurnErrorPayload,
-    VaultIndexUpdatedPayload,
+    AssistantTurnPayload, CandidateStatus, ChatMessageDto, ChatSendMode, ChatSessionDto,
+    ChatSessionMode, CompanionStateDto, MemoryCandidatesUpdatedPayload, MessageOrigin, OpenLoopDto,
+    OpenLoopStatus, QuickCaptureReceipt, SendMessageReceipt, TurnCancelledPayload,
+    TurnDeltaPayload, TurnErrorDetail, TurnErrorPayload, VaultIndexUpdatedPayload,
 };
 use ambra_core::{new_prefixed_id, AiProviderKind, AmbraError};
 use ambra_db::repos::companion_repo::NewChatMessage;
+use ambra_pi_agent::{PiAgentEvent, PiQueue};
 use ambra_vault::parse_document;
 use chrono::{Local, Utc};
 use tauri::{AppHandle, Emitter, State};
@@ -136,6 +137,24 @@ pub async fn chat_interject_roundtable(
     text: String,
 ) -> Result<(), AmbraError> {
     state.chat_interject_roundtable(turn_id, text)
+}
+
+#[tauri::command]
+pub async fn chat_steer_turn(
+    state: State<'_, AppState>,
+    turn_id: String,
+    text: String,
+) -> Result<(), AmbraError> {
+    state.chat_steer_turn(turn_id, text)
+}
+
+#[tauri::command]
+pub async fn chat_followup_turn(
+    state: State<'_, AppState>,
+    turn_id: String,
+    text: String,
+) -> Result<(), AmbraError> {
+    state.chat_followup_turn(turn_id, text)
 }
 
 #[tauri::command]
@@ -315,10 +334,14 @@ impl AppState {
         let turn_id = new_prefixed_id("turn");
         let (interjection_tx, mut interjection_rx) =
             mpsc::channel::<String>(INTERJECTION_CHANNEL_CAPACITY);
+        let pi_queue = PiQueue::new();
+        let (pi_event_tx, mut pi_event_rx) = mpsc::unbounded_channel::<PiAgentEvent>();
+        let (pet_express_tx, mut pet_express_rx) = mpsc::unbounded_channel::<PetExpressPayload>();
         let (ready_tx, ready_rx) = oneshot::channel::<()>();
 
         let orchestrator = CompanionOrchestrator {
             db: runtime.db.clone(),
+            vault: Some(runtime.vault.clone()),
             runtime: Arc::clone(&self.companion),
             ai_client: Arc::clone(&self.ai_client),
             chat_slot,
@@ -326,6 +349,9 @@ impl AppState {
             embedding_slot,
             embedding_api_key,
             daily_embedding_limit: config.budgets.daily_embedding_limit,
+            pi_queue: Some(pi_queue.clone()),
+            pi_event_tx: Some(pi_event_tx),
+            pet_express_tx: Some(pet_express_tx),
         };
 
         let task_turn_id = turn_id.clone();
@@ -333,6 +359,8 @@ impl AppState {
         let task_registry = Arc::clone(&self.turn_registry);
         let task_app_handle = app_handle.cloned();
         let task_sink = event_sink.clone();
+        let task_state = self.clone();
+        let task_db = runtime.db.clone();
         let language = config.language;
 
         let join_handle = tokio::spawn(async move {
@@ -348,6 +376,24 @@ impl AppState {
                         fwd_sink.as_ref(),
                         CompanionTurnEvent::Delta(delta),
                     );
+                }
+            });
+
+            let pi_app = task_app_handle.clone();
+            let pi_fwd = tokio::spawn(async move {
+                while let Some(ev) = pi_event_rx.recv().await {
+                    if let Some(ref handle) = pi_app {
+                        let _ = handle.emit("pi:agent-event", ev);
+                    }
+                }
+            });
+
+            let pet_app = task_app_handle.clone();
+            let pet_fwd = tokio::spawn(async move {
+                while let Some(pet_ev) = pet_express_rx.recv().await {
+                    if let Some(ref handle) = pet_app {
+                        let _ = handle.emit("pet:express", pet_ev);
+                    }
                 }
             });
 
@@ -368,11 +414,42 @@ impl AppState {
                 .await;
 
             drop(delta_tx);
+            drop(orchestrator);
             let _ = delta_fwd.await;
+            let _ = pi_fwd.await;
+            let _ = pet_fwd.await;
             task_registry.remove(&task_turn_id);
 
             match result {
                 Ok(outcome) => {
+                    if !outcome.written_vault_paths.is_empty() {
+                        if let Some(ref handle) = task_app_handle {
+                            let _ = handle.emit(
+                                "vault:index-updated",
+                                VaultIndexUpdatedPayload {
+                                    changed_paths: outcome.written_vault_paths.clone(),
+                                    removed_paths: Vec::new(),
+                                },
+                            );
+                        }
+                        task_state.spawn_background_embedding(&task_db);
+                    }
+                    if outcome.staged_candidates_count > 0 {
+                        if let Some(ref handle) = task_app_handle {
+                            if let Ok(pending) = task_db
+                                .memory()
+                                .list_candidates(Some(CandidateStatus::Pending))
+                                .await
+                            {
+                                let _ = handle.emit(
+                                    "memory:candidates-updated",
+                                    MemoryCandidatesUpdatedPayload {
+                                        pending_count: pending.len(),
+                                    },
+                                );
+                            }
+                        }
+                    }
                     emit_companion_event(
                         task_app_handle.as_ref(),
                         task_sink.as_ref(),
@@ -408,6 +485,11 @@ impl AppState {
                 } else {
                     None
                 },
+                pi_queue: if decision.use_roundtable {
+                    None
+                } else {
+                    Some(pi_queue)
+                },
             },
         );
         let _ = ready_tx.send(());
@@ -427,6 +509,26 @@ impl AppState {
             ));
         }
         self.turn_registry.interject(&turn_id, clean)
+    }
+
+    pub fn chat_steer_turn(&self, turn_id: String, text: String) -> Result<(), AmbraError> {
+        let clean = text.trim().to_string();
+        if clean.is_empty() {
+            return Err(AmbraError::Validation(
+                "Steering message cannot be empty".to_string(),
+            ));
+        }
+        self.turn_registry.steer(&turn_id, clean)
+    }
+
+    pub fn chat_followup_turn(&self, turn_id: String, text: String) -> Result<(), AmbraError> {
+        let clean = text.trim().to_string();
+        if clean.is_empty() {
+            return Err(AmbraError::Validation(
+                "Follow-up message cannot be empty".to_string(),
+            ));
+        }
+        self.turn_registry.follow_up(&turn_id, clean)
     }
 
     pub fn chat_cancel_turn_with_sink(

@@ -7,7 +7,7 @@ pub use budget::{
     DEFAULT_FAILURE_THRESHOLD, DEFAULT_MAX_BACKOFF_SECS,
 };
 pub use client::{
-    AiClient, AiProvider, AiSlotKind, ChatCompletionRequest, ChatCompletionResponse,
-    ChatMessageInput, ConnectionTestResult, HttpAiClient, OllamaModelInfo,
+    AiClient, AiProvider, AiSlotKind, AiToolCall, AiToolDeclaration, ChatCompletionRequest,
+    ChatCompletionResponse, ChatMessageInput, ConnectionTestResult, HttpAiClient, OllamaModelInfo,
 };
 pub use mock::{deterministic_embedding, MockAiClient, MockCallCounts, DEFAULT_MOCK_EMBEDDING_DIM};

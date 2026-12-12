@@ -174,6 +174,7 @@ impl BatchAnalyzer {
                         temperature: Some(0.2),
                         max_tokens: Some(450),
                         json_mode: true,
+                        tools: Vec::new(),
                     };
 
                     match ai_client
