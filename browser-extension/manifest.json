@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Ambra Web AI Capture",
+  "version": "0.4.0",
+  "description": "Save visible web AI conversations and arbitrary webpage highlights into your local Ambra Vault.",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "downloads",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "保存到 Ambra（琥珀）",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://copilot.microsoft.com/*",
+        "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://tongyi.aliyun.com/*",
+        "https://yiyan.baidu.com/*",
+        "https://www.doubao.com/*",
+        "https://doubao.com/*",
+        "https://yuanbao.tencent.com/*"
+      ],
+      "js": [
+        "extractors.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

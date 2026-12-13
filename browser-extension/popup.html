@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Life OS Web AI Capture</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div>
+        <span class="kicker">Life OS</span>
+        <h1 id="headerTitle">保存到 Life OS</h1>
+      </div>
+      <span id="bridgeBadge" class="status-badge is-idle">未连接</span>
+    </header>
+
+    <nav class="mode-tabs" role="tablist" aria-label="采集模式">
+      <button id="tabConversation" class="mode-tab is-active" type="button" role="tab" aria-selected="true">AI 对话</button>
+      <button id="tabHighlight" class="mode-tab" type="button" role="tab" aria-selected="false">网页划线摘录</button>
+    </nav>
+
+    <div id="conversationPane" class="mode-pane">
+      <section class="capture-summary" aria-live="polite">
+        <div class="platform-mark" id="platformMark">AI</div>
+        <div class="summary-copy">
+          <strong id="conversationTitle">正在识别当前网页…</strong>
+          <span id="conversationMeta">等待页面返回可见对话</span>
+        </div>
+        <button id="refreshCapture" class="icon-button" type="button" title="重新识别" aria-label="重新识别">↻</button>
+      </section>
+
+      <section class="panel">
+        <label class="field">
+          <span>保存到项目</span>
+          <select id="projectSelect"></select>
+        </label>
+        <button id="showCreateProject" class="text-button" type="button">新建项目</button>
+        <div id="createProjectForm" class="create-project" hidden>
+          <input id="newProjectName" type="text" maxlength="100" placeholder="项目名称">
+          <input id="newProjectGoal" type="text" maxlength="240" placeholder="项目目标（可选）">
+          <div class="button-row">
+            <button id="cancelCreateProject" class="button is-quiet" type="button">取消</button>
+            <button id="createProject" class="button is-secondary" type="button">创建并选择</button>
+          </div>
+        </div>
+        <label class="check-row">
+          <input id="redactSecrets" type="checkbox" checked>
+          <span>保存前隐藏常见密钥和令牌</span>
+        </label>
+        <label class="check-row">
+          <input id="retainRawSnapshot" type="checkbox" checked>
+          <span>保留只读原始快照</span>
+        </label>
+      </section>
+    </div>
+
+    <div id="highlightPane" class="mode-pane" hidden>
+      <section class="capture-summary" aria-live="polite">
+        <div class="platform-mark is-highlight">摘录</div>
+        <div class="summary-copy">
+          <strong id="highlightPageTitle">任意网页划线摘录</strong>
+          <span id="highlightPageUrl">自动写入 Stream/ 与 Raw Inbox</span>
+        </div>
+        <button id="refreshHighlight" class="icon-button" type="button" title="重新读取选中文本" aria-label="重新读取选中文本">↻</button>
+      </section>
+
+      <section class="panel">
+        <label class="field">
+          <span>摘录文本</span>
+          <textarea id="highlightText" rows="4" placeholder="在网页中划选文字，或直接粘贴到此…"></textarea>
+        </label>
+        <label class="field">
+          <span>想法 / 批注（可选）</span>
+          <textarea id="highlightAnnotation" rows="2" placeholder="记下这条摘录触发的联想或批注…"></textarea>
+        </label>
+        <label class="field">
+          <span>标签（可选，逗号分隔）</span>
+          <input id="highlightTags" type="text" placeholder="例如：阅读, 灵感">
+        </label>
+      </section>
+    </div>
+
+    <details class="connection">
+      <summary>本地连接</summary>
+      <label class="field">
+        <span>地址</span>
+        <input id="endpoint" type="url" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>令牌</span>
+        <input id="token" type="password" spellcheck="false" placeholder="粘贴从 Life OS 复制的整段连接信息">
+      </label>
+      <button id="connect" class="button is-secondary" type="button">连接并刷新项目</button>
+    </details>
+
+    <p id="message" class="message" aria-live="polite"></p>
+
+    <footer class="actions">
+      <button id="download" class="button is-quiet" type="button">下载 JSON</button>
+      <button id="save" class="button is-primary" type="button">保存到 Life OS</button>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
