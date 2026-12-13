@@ -1,14 +1,16 @@
 //! Custom desktop-pet character packs (`<data_dir>/pets/<id>/pet.json`).
 
 use std::collections::BTreeMap;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use zip::ZipArchive;
 
 use super::{
     contains_rel, ext_of, install_scanned, io_err, is_valid_pack_id, pack_err, path_string,
     read_json_manifest, remove_pack_dir, require_pack_id, scan_source_dir, unique_id_from_name,
-    validate_relative_asset, validate_text_field, write_json_pretty,
+    validate_relative_asset, validate_text_field, write_json_pretty, MAX_PACK_FILES,
 };
 use crate::AmbraError;
 
@@ -686,6 +688,243 @@ fn install_detected_community_sheet(
     Ok(to_dto(&dir, manifest))
 }
 
+/// Payload for installing a downloaded single-file community sprite sheet directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteSpriteSheetInstall {
+    pub preferred_id: Option<String>,
+    pub name: String,
+    pub author: String,
+    pub sheet_bytes: Vec<u8>,
+    pub sound_bytes: Option<(String, Vec<u8>)>,
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn detect_image_ext_from_bytes(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("webp");
+    }
+    if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
+        return Some("png");
+    }
+    if bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        return Some("gif");
+    }
+    None
+}
+
+/// Validates and installs a downloaded community `8x9` sprite-sheet pack from raw bytes.
+pub fn install_pet_from_spritesheet_bytes(
+    root: &Path,
+    spec: &RemoteSpriteSheetInstall,
+) -> Result<PetPackDto, AmbraError> {
+    if spec.sheet_bytes.is_empty() {
+        return Err(pack_err("Downloaded spritesheet is empty"));
+    }
+    let sound_len = spec
+        .sound_bytes
+        .as_ref()
+        .map(|(_, b)| b.len() as u64)
+        .unwrap_or(0);
+    let total = (spec.sheet_bytes.len() as u64).saturating_add(sound_len);
+    if total > PET_MAX_BYTES {
+        return Err(pack_err(format!(
+            "Pack exceeds the size limit of {} MB",
+            PET_MAX_BYTES / (1024 * 1024)
+        )));
+    }
+    let img_ext = detect_image_ext_from_bytes(&spec.sheet_bytes)
+        .ok_or_else(|| pack_err("Downloaded spritesheet is not a valid WebP, PNG, or GIF image"))?;
+
+    std::fs::create_dir_all(root).map_err(|e| io_err("Cannot create pack root", e))?;
+    let temp = TempDirGuard(root.join(format!(".remote-{}", ulid::Ulid::new())));
+    std::fs::create_dir_all(&temp.0).map_err(|e| io_err("Cannot create temp folder", e))?;
+    let sheet_abs = temp.0.join(format!("spritesheet.{img_ext}"));
+    std::fs::write(&sheet_abs, &spec.sheet_bytes)
+        .map_err(|e| io_err("Cannot write spritesheet", e))?;
+
+    let sound_abs = if let Some((ref ext, ref bytes)) = spec.sound_bytes {
+        let lower = ext.to_ascii_lowercase();
+        if !PET_AUDIO_EXT.contains(&lower.as_str()) {
+            return Err(pack_err(format!("Unsupported audio extension '{ext}'")));
+        }
+        let p = temp.0.join(format!("voice.{lower}"));
+        std::fs::write(&p, bytes).map_err(|e| io_err("Cannot write sound file", e))?;
+        Some(p)
+    } else {
+        None
+    };
+
+    let clean_author: String = spec
+        .author
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(60)
+        .collect();
+    let detected = DetectedCommunitySheet {
+        preferred_id: spec.preferred_id.clone(),
+        display_name: spec.name.clone(),
+        author: if clean_author.is_empty() {
+            "Community Pack".to_string()
+        } else {
+            clean_author
+        },
+        sheet_abs,
+        sound_abs,
+    };
+    install_detected_community_sheet(root, detected)
+}
+
+fn is_zip_symlink(unix_mode: Option<u32>) -> bool {
+    unix_mode
+        .map(|mode| (mode & 0o170000) == 0o120000)
+        .unwrap_or(false)
+}
+
+fn is_ignored_zip_path(rel: &Path) -> bool {
+    rel.components().any(|c| {
+        let s = c.as_os_str().to_string_lossy();
+        s == "__MACOSX"
+            || s.starts_with('.')
+            || s.eq_ignore_ascii_case("thumbs.db")
+            || s.eq_ignore_ascii_case("desktop.ini")
+    })
+}
+
+fn unwrap_single_root_dir(dir: &Path) -> PathBuf {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return dir.to_path_buf();
+    };
+    let mut subdirs = Vec::new();
+    let mut file_count = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "__MACOSX" {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(ft) if ft.is_dir() && !ft.is_symlink() => subdirs.push(entry.path()),
+            Ok(ft) if ft.is_file() => file_count += 1,
+            _ => {}
+        }
+    }
+    if file_count == 0 && subdirs.len() == 1 {
+        subdirs.remove(0)
+    } else {
+        dir.to_path_buf()
+    }
+}
+
+fn extract_zip_safely<R: Read + std::io::Seek>(
+    reader: R,
+    dest_dir: &Path,
+) -> Result<PathBuf, AmbraError> {
+    let mut archive =
+        ZipArchive::new(reader).map_err(|e| pack_err(format!("Invalid ZIP archive: {e}")))?;
+    if archive.len() > MAX_PACK_FILES {
+        return Err(pack_err(format!(
+            "ZIP archive contains too many entries (limit: {MAX_PACK_FILES})"
+        )));
+    }
+
+    let mut total_unpacked: u64 = 0;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| pack_err(format!("Cannot read ZIP entry #{i}: {e}")))?;
+        if is_zip_symlink(entry.unix_mode()) {
+            return Err(pack_err("Symlinks are not allowed inside ZIP packs"));
+        }
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(pack_err(format!(
+                "ZIP entry '{}' escapes archive root",
+                entry.name()
+            )));
+        };
+        if rel.as_os_str().is_empty() || is_ignored_zip_path(&rel) {
+            continue;
+        }
+        let target = dest_dir.join(&rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&target)
+                .map_err(|e| io_err("Cannot create directory from ZIP", e))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| io_err("Cannot create parent folder from ZIP", e))?;
+        }
+        let remaining = PET_MAX_BYTES.saturating_sub(total_unpacked);
+        let mut limited = entry.take(remaining.saturating_add(1));
+        let mut out = std::fs::File::create(&target)
+            .map_err(|e| io_err("Cannot create extracted file", e))?;
+        let written = std::io::copy(&mut limited, &mut out)
+            .map_err(|e| io_err("Cannot extract file from ZIP", e))?;
+        total_unpacked = total_unpacked.saturating_add(written);
+        if total_unpacked > PET_MAX_BYTES {
+            return Err(pack_err(format!(
+                "ZIP contents exceed the size limit of {} MB",
+                PET_MAX_BYTES / (1024 * 1024)
+            )));
+        }
+    }
+
+    Ok(unwrap_single_root_dir(dest_dir))
+}
+
+/// Safely unpacks an in-memory `.zip` archive (supporting Ambra packs, Codex `8x9` zips,
+/// GitHub "Download ZIP" archives, and DSH repos) and installs the detected character into `root`.
+pub fn install_pet_from_zip_bytes(root: &Path, bytes: &[u8]) -> Result<PetPackDto, AmbraError> {
+    if bytes.is_empty() {
+        return Err(pack_err("ZIP archive is empty"));
+    }
+    if bytes.len() as u64 > PET_MAX_BYTES {
+        return Err(pack_err(format!(
+            "ZIP archive exceeds the size limit of {} MB",
+            PET_MAX_BYTES / (1024 * 1024)
+        )));
+    }
+    std::fs::create_dir_all(root).map_err(|e| io_err("Cannot create pack root", e))?;
+    let temp = TempDirGuard(root.join(format!(".extract-{}", ulid::Ulid::new())));
+    std::fs::create_dir_all(&temp.0).map_err(|e| io_err("Cannot create extraction folder", e))?;
+    let effective_dir = extract_zip_safely(Cursor::new(bytes), &temp.0)?;
+    install_pet_from_dir(root, &effective_dir)
+}
+
+/// Safely unpacks a local `.zip` archive file and installs the detected character into `root`.
+pub fn install_pet_from_zip(root: &Path, zip_path: &Path) -> Result<PetPackDto, AmbraError> {
+    let meta = std::fs::symlink_metadata(zip_path)
+        .map_err(|e| io_err(&format!("Cannot read ZIP '{}'", zip_path.display()), e))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(pack_err(
+            "ZIP source must be a regular file (symlinks are not allowed)",
+        ));
+    }
+    if ext_of(zip_path).as_deref() != Some("zip") {
+        return Err(pack_err("Selected archive must have a .zip extension"));
+    }
+    if meta.len() > PET_MAX_BYTES {
+        return Err(pack_err(format!(
+            "ZIP archive exceeds the size limit of {} MB",
+            PET_MAX_BYTES / (1024 * 1024)
+        )));
+    }
+    std::fs::create_dir_all(root).map_err(|e| io_err("Cannot create pack root", e))?;
+    let temp = TempDirGuard(root.join(format!(".extract-{}", ulid::Ulid::new())));
+    std::fs::create_dir_all(&temp.0).map_err(|e| io_err("Cannot create extraction folder", e))?;
+    let file = std::fs::File::open(zip_path)
+        .map_err(|e| io_err(&format!("Cannot open ZIP '{}'", zip_path.display()), e))?;
+    let effective_dir = extract_zip_safely(file, &temp.0)?;
+    install_pet_from_dir(root, &effective_dir)
+}
+
 /// Validates a character folder authored by the user (native Ambra `pet.json`, Codex `8x9`
 /// sprite-sheet pack, or DSH `assets/spritesheet.webp` repo) and copies it into `root`.
 pub fn install_pet_from_dir(root: &Path, src: &Path) -> Result<PetPackDto, AmbraError> {
@@ -1023,5 +1262,76 @@ mod tests {
         )
         .unwrap();
         assert!(install_pet_from_dir(&root, &evil).is_err());
+    }
+
+    #[test]
+    fn zip_archive_unwraps_github_repo_rejects_zip_slip_and_installs_remote_sheet() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("pets");
+
+        // 1. Build a simulated GitHub "Download ZIP" wrapping `cxk-codex-pet-main/pets/tieshan-kun/...`
+        let zip_path = tmp.path().join("cxk-codex-pet-main.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("cxk-codex-pet-main/install.ps1", opts)
+                .unwrap();
+            zw.write_all(b"echo ignored").unwrap();
+            zw.start_file("cxk-codex-pet-main/pets/tieshan-kun/pet.json", opts)
+                .unwrap();
+            zw.write_all(
+                br#"{"id":"tieshan-kun","displayName":"TieShan Kun","spritesheetPath":"spritesheet.webp"}"#,
+            )
+            .unwrap();
+            zw.start_file("cxk-codex-pet-main/pets/tieshan-kun/spritesheet.webp", opts)
+                .unwrap();
+            zw.write_all(b"RIFF\x10\x00\x00\x00WEBPxxxx").unwrap();
+            zw.finish().unwrap();
+        }
+        let dto = install_pet_from_zip(&root, &zip_path).unwrap();
+        assert_eq!(dto.manifest.id, "tieshan-kun");
+        assert_eq!(dto.manifest.name, "TieShan Kun");
+        assert_eq!(dto.manifest.renderer, PetRenderer::Spritesheet);
+        assert!(dto.spritesheet_path.unwrap().ends_with("spritesheet.webp"));
+
+        // 2. Reject zip-slip (`../escape.txt`)
+        let mut slip_buf = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(Cursor::new(&mut slip_buf));
+            let opts = SimpleFileOptions::default();
+            zw.start_file("../escape.txt", opts).unwrap();
+            zw.write_all(b"boom").unwrap();
+            zw.finish().unwrap();
+        }
+        assert!(install_pet_from_zip_bytes(&root, &slip_buf).is_err());
+
+        // 3. Direct remote spritesheet bytes install + reject HTML error pages
+        let bad = RemoteSpriteSheetInstall {
+            preferred_id: Some("firefly".into()),
+            name: "流萤".into(),
+            author: "legeling".into(),
+            sheet_bytes: b"<html>404 Not Found</html>".to_vec(),
+            sound_bytes: None,
+        };
+        assert!(install_pet_from_spritesheet_bytes(&root, &bad).is_err());
+
+        let good = RemoteSpriteSheetInstall {
+            preferred_id: Some("firefly-legeling".into()),
+            name: "流萤".into(),
+            author: "legeling".into(),
+            sheet_bytes: b"RIFF\x10\x00\x00\x00WEBPabcd".to_vec(),
+            sound_bytes: None,
+        };
+        let remote_dto = install_pet_from_spritesheet_bytes(&root, &good).unwrap();
+        assert_eq!(remote_dto.manifest.id, "firefly-legeling");
+        assert_eq!(remote_dto.manifest.name, "流萤");
+        assert!(remote_dto
+            .spritesheet_path
+            .unwrap()
+            .ends_with("spritesheet.webp"));
     }
 }

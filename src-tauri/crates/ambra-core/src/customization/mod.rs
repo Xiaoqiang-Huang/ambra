@@ -15,9 +15,11 @@ use crate::AmbraError;
 
 pub use css::sanitize_theme_css;
 pub use pet::{
-    create_pet_from_images, delete_pet, install_pet_from_dir, list_pets, write_pet_template,
+    create_pet_from_images, delete_pet, install_pet_from_dir, install_pet_from_spritesheet_bytes,
+    install_pet_from_zip, install_pet_from_zip_bytes, list_pets, write_pet_template,
     PetCreateRequest, PetEffects, PetLines, PetLive2dSpec, PetManifest, PetPackDto, PetRenderer,
-    PetSpriteSheetRow, PetSpriteSheetSpec, PetSpriteSpec, PET_EMOTIONS,
+    PetSpriteSheetRow, PetSpriteSheetSpec, PetSpriteSpec, RemoteSpriteSheetInstall, PET_EMOTIONS,
+    PET_MAX_BYTES,
 };
 pub use theme::{
     delete_theme, install_theme_from_dir, list_themes, read_theme_css, save_theme,
@@ -25,7 +27,7 @@ pub use theme::{
 };
 
 /// Maximum number of files accepted in a single pack.
-const MAX_PACK_FILES: usize = 2000;
+pub(crate) const MAX_PACK_FILES: usize = 2000;
 /// Maximum directory depth inside a pack.
 const MAX_PACK_DEPTH: usize = 8;
 /// Files silently skipped while scanning a source folder (OS metadata noise).
