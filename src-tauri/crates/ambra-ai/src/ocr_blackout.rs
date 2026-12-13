@@ -206,57 +206,35 @@ pub fn blackout_sensitive_image_base64(
         _ => (None, image_b64),
     };
 
-    let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_b64.trim()) {
-        Ok(b) => b,
-        Err(err) => {
-            return Ok(ImageBlackoutOutcome {
-                image_base64: image_b64.to_string(),
-                blackout_boxes: 0,
-                hits: Vec::new(),
-                ocr_engine: ocr_engine.name().to_string(),
-                unread_reason: Some(format!("Invalid base64 image: {err}")),
-            });
-        }
-    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64.trim())
+        .map_err(|err| {
+            AmbraError::Validation(format!(
+                "云端视觉隐私保护已拦截：图片 Base64 解码失败（{err}），拒绝发送未校验原图"
+            ))
+        })?;
 
     let detected_format = image::guess_format(&bytes).unwrap_or(ImageFormat::Jpeg);
-    let dyn_img = match image::load_from_memory(&bytes) {
-        Ok(im) => im,
-        Err(err) => {
-            return Ok(ImageBlackoutOutcome {
-                image_base64: image_b64.to_string(),
-                blackout_boxes: 0,
-                hits: Vec::new(),
-                ocr_engine: ocr_engine.name().to_string(),
-                unread_reason: Some(format!("Cannot decode image: {err}")),
-            });
-        }
-    };
+    let dyn_img = image::load_from_memory(&bytes).map_err(|err| {
+        AmbraError::Validation(format!(
+            "云端视觉隐私保护已拦截：本地无法解码图片进行 OCR 涂黑（{err}），拒绝发送未校验原图"
+        ))
+    })?;
 
     let (w, h) = (dyn_img.width(), dyn_img.height());
     if u64::from(w).saturating_mul(u64::from(h)) > MAX_OCR_PIXELS {
-        return Ok(ImageBlackoutOutcome {
-            image_base64: image_b64.to_string(),
-            blackout_boxes: 0,
-            hits: Vec::new(),
-            ocr_engine: ocr_engine.name().to_string(),
-            unread_reason: Some("Image exceeds max OCR pixel budget".to_string()),
-        });
+        return Err(AmbraError::Validation(
+            "云端视觉隐私保护已拦截：图片分辨率超过本地 OCR 安全上限，拒绝发送未涂黑原图"
+                .to_string(),
+        ));
     }
 
     let mut rgba = dyn_img.to_rgba8();
-    let lines = match ocr_engine.recognize(&rgba) {
-        Ok(l) => l,
-        Err(reason) => {
-            return Ok(ImageBlackoutOutcome {
-                image_base64: image_b64.to_string(),
-                blackout_boxes: 0,
-                hits: Vec::new(),
-                ocr_engine: ocr_engine.name().to_string(),
-                unread_reason: Some(reason),
-            });
-        }
-    };
+    let lines = ocr_engine.recognize(&rgba).map_err(|reason| {
+        AmbraError::Validation(format!(
+            "云端视觉隐私保护已拦截：本地 OCR 无法识别图片文字（{reason}），已 fail-closed 阻断发送原图；如需使用云端视觉模型，请安装 Windows OCR 语言包或切换本地 Ollama 视觉模型"
+        ))
+    })?;
 
     let mut boxes_to_cover: Vec<(u32, u32, u32, u32)> = Vec::new();
     let mut hits: Vec<RedactionHitDto> = Vec::new();
@@ -472,5 +450,26 @@ mod tests {
         let raw_b64 = white_png_base64(120, 40);
         let err = blackout_sensitive_image_base64(&raw_b64, &shield, &cfg, &ocr).unwrap_err();
         assert!(err.to_string().contains("PRIVATE_KEY"));
+    }
+
+    struct FailingOcr;
+    impl OcrEngineTrait for FailingOcr {
+        fn name(&self) -> &'static str {
+            "failing-ocr"
+        }
+        fn recognize(&self, _img: &RgbaImage) -> Result<Vec<OcrLineBox>, String> {
+            Err("language pack missing".to_string())
+        }
+    }
+
+    #[test]
+    fn ocr_blackout_fails_closed_when_local_ocr_engine_errors() {
+        let shield = PrivacyShield::new();
+        let cfg = PrivacyRedactionConfig::default();
+        let raw_b64 = white_png_base64(80, 40);
+        let err =
+            blackout_sensitive_image_base64(&raw_b64, &shield, &cfg, &FailingOcr).unwrap_err();
+        assert!(err.to_string().contains("fail-closed"));
+        assert!(err.to_string().contains("language pack missing"));
     }
 }

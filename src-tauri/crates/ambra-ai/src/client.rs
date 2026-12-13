@@ -310,6 +310,7 @@ impl HttpAiClient {
         let mut masked_req = req;
         let mut all_hits: Vec<RedactionHitDto> = Vec::new();
         let mut total_blackout_boxes = 0usize;
+        let mut extra_audit_notes: Vec<String> = Vec::new();
 
         for msg in &mut masked_req.messages {
             let text_res = self.privacy_shield.mask_text(&msg.content, &cfg);
@@ -362,15 +363,26 @@ impl HttpAiClient {
                         Ok(outcome) => {
                             total_blackout_boxes += outcome.blackout_boxes;
                             all_hits.extend(outcome.hits);
+                            if outcome.blackout_boxes == 0 {
+                                extra_audit_notes
+                                    .push(format!("OCR_CLEAN ({})", outcome.ocr_engine));
+                            } else {
+                                extra_audit_notes.push(format!(
+                                    "OCR_BLACKOUT ({} boxes via {})",
+                                    outcome.blackout_boxes, outcome.ocr_engine
+                                ));
+                            }
                             msg.image_base64 = Some(outcome.image_base64);
                         }
                         Err(err) => {
-                            self.privacy_shield.record_audit(
+                            extra_audit_notes.push(format!("OCR_BLOCKED: {err}"));
+                            self.privacy_shield.record_audit_with_notes(
                                 &slot_label,
                                 &provider_label,
                                 &all_hits,
                                 total_blackout_boxes,
                                 true,
+                                &extra_audit_notes,
                             );
                             return Err(err);
                         }
@@ -379,12 +391,13 @@ impl HttpAiClient {
             }
         }
 
-        self.privacy_shield.record_audit(
+        self.privacy_shield.record_audit_with_notes(
             &slot_label,
             &provider_label,
             &all_hits,
             total_blackout_boxes,
             false,
+            &extra_audit_notes,
         );
 
         Ok((masked_req, true))
