@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ambra_ai::{
-    AiClient, ChatCompletionRequest, ChatCompletionResponse, ConnectionTestResult, HttpAiClient,
-    OllamaModelInfo,
+    default_ocr_engine, AiClient, ChatCompletionRequest, ChatCompletionResponse,
+    ConnectionTestResult, HttpAiClient, OllamaModelInfo,
 };
 use ambra_companion::CompanionRuntime;
 use ambra_core::config::{compute_vault_id, ScreenStorageMode};
@@ -17,6 +17,7 @@ use ambra_core::dto::{
 };
 use ambra_core::{
     validate_cache_isolation, AiProviderKind, AiSlotConfig, AmbraError, AppConfig, AppPaths,
+    PrivacyRedactionConfig, PrivacyShield,
 };
 use ambra_db::repos::vault_repo::{DocChunkInput, DocLinkInput, UpsertDocumentInput};
 use ambra_db::DbHandle;
@@ -307,6 +308,8 @@ pub struct AppState {
     pub screen_reader: Arc<VisionStateService>,
     pub companion: Arc<CompanionRuntime>,
     pub ai_client: Arc<dyn AiClient>,
+    pub privacy_shield: Arc<PrivacyShield>,
+    pub privacy_config: Arc<std::sync::RwLock<PrivacyRedactionConfig>>,
     pub secret_store: Arc<dyn SecretStore>,
     pub bridge: Arc<crate::bridge::BridgeRuntime>,
     pub app_handle: Arc<Mutex<Option<AppHandle>>>,
@@ -314,9 +317,24 @@ pub struct AppState {
 
 impl AppState {
     pub fn load_or_init(paths: AppPaths) -> Result<Self, AmbraError> {
-        let ai_client: Arc<dyn AiClient> = Arc::new(HttpAiClient::new()?);
+        let config = load_config_from_disk(&paths.config_path)?;
+        let privacy_shield = Arc::new(PrivacyShield::new());
+        let privacy_config = Arc::new(std::sync::RwLock::new(config.privacy.clone()));
+        let ai_client: Arc<dyn AiClient> = Arc::new(HttpAiClient::with_privacy(
+            std::time::Duration::from_secs(120),
+            privacy_shield.clone(),
+            privacy_config.clone(),
+            default_ocr_engine(),
+        )?);
         let secret_store: Arc<dyn SecretStore> = Arc::new(OsKeyringStore::new());
-        Self::load_or_init_with(paths, ai_client, secret_store)
+        Self::load_or_init_full(
+            paths,
+            config,
+            ai_client,
+            privacy_shield,
+            privacy_config,
+            secret_store,
+        )
     }
 
     pub fn load_or_init_with(
@@ -325,6 +343,26 @@ impl AppState {
         secret_store: Arc<dyn SecretStore>,
     ) -> Result<Self, AmbraError> {
         let config = load_config_from_disk(&paths.config_path)?;
+        let privacy_shield = Arc::new(PrivacyShield::new());
+        let privacy_config = Arc::new(std::sync::RwLock::new(config.privacy.clone()));
+        Self::load_or_init_full(
+            paths,
+            config,
+            ai_client,
+            privacy_shield,
+            privacy_config,
+            secret_store,
+        )
+    }
+
+    fn load_or_init_full(
+        paths: AppPaths,
+        config: AppConfig,
+        ai_client: Arc<dyn AiClient>,
+        privacy_shield: Arc<PrivacyShield>,
+        privacy_config: Arc<std::sync::RwLock<PrivacyRedactionConfig>>,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Result<Self, AmbraError> {
         let screen_reader = Arc::new(VisionStateService::default());
         let companion = Arc::new(CompanionRuntime::new(screen_reader.clone()));
         let bridge = Arc::new(crate::bridge::BridgeRuntime::new(
@@ -341,6 +379,8 @@ impl AppState {
             screen_reader,
             companion,
             ai_client,
+            privacy_shield,
+            privacy_config,
             secret_store,
             bridge,
             app_handle: Arc::new(Mutex::new(None)),
@@ -394,6 +434,9 @@ impl AppState {
 
             save_config_to_disk(&self.paths.config_path, &next)?;
             *cfg = next.clone();
+            if let Ok(mut pcfg) = self.privacy_config.write() {
+                *pcfg = next.privacy.clone();
+            }
             (prev_bridge, next)
         };
 

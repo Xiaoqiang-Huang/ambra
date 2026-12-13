@@ -207,6 +207,44 @@ impl Default for MemoryConfig {
     }
 }
 
+/// Default-ON client-side privacy redaction for non-local cloud LLM APIs
+/// (inspired by Magpie's bidirectional HMAC masking + local OCR pixel blackout).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PrivacyRedactionConfig {
+    /// Master toggle for cloud LLM API redaction (ON by default).
+    pub enabled: bool,
+    /// Mask API keys, tokens, passwords, connection strings, and private keys.
+    pub redact_secrets: bool,
+    /// Mask personal PII (phones, GB11643 ID cards, Luhn bank cards, emails, Chinese names, public IPs, OS usernames).
+    pub redact_personal: bool,
+    /// Locally OCR & black out sensitive text inside images sent to cloud VLMs (ON by default).
+    pub image_ocr_blackout: bool,
+    /// Use shape-preserving stand-ins for OS username paths and public IPs (ON by default).
+    pub shape_preserving: bool,
+    /// Hard-block the outgoing cloud request when private keys are detected (ON by default).
+    pub block_private_keys: bool,
+    /// User-defined sensitive terms (real names, companies, addresses, project codenames).
+    pub custom_words: Vec<String>,
+    /// Values that should never be masked ("永不脱敏" allowlist).
+    pub allowlist: Vec<String>,
+}
+
+impl Default for PrivacyRedactionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            redact_secrets: true,
+            redact_personal: true,
+            image_ocr_blackout: true,
+            shape_preserving: true,
+            block_private_keys: true,
+            custom_words: Vec::new(),
+            allowlist: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppConfig {
@@ -219,6 +257,8 @@ pub struct AppConfig {
     pub pet_character_id: Option<String>,
     pub language: LanguageCode,
     pub onboarding_completed: bool,
+    /// Whether the user has completed the initial deep life interview.
+    pub life_interview_completed: bool,
     pub launch_on_startup: bool,
     pub minimize_to_tray_on_close: bool,
     pub global_capture_shortcut: String,
@@ -228,6 +268,7 @@ pub struct AppConfig {
     pub budgets: BudgetConfig,
     pub browser_bridge: BrowserBridgeConfig,
     pub memory: MemoryConfig,
+    pub privacy: PrivacyRedactionConfig,
 }
 
 impl Default for AppConfig {
@@ -240,6 +281,7 @@ impl Default for AppConfig {
             pet_character_id: None,
             language: LanguageCode::ZhCn,
             onboarding_completed: false,
+            life_interview_completed: false,
             launch_on_startup: false,
             minimize_to_tray_on_close: true,
             global_capture_shortcut: "Ctrl+Shift+Space".to_string(),
@@ -249,6 +291,7 @@ impl Default for AppConfig {
             budgets: BudgetConfig::default(),
             browser_bridge: BrowserBridgeConfig::default(),
             memory: MemoryConfig::default(),
+            privacy: PrivacyRedactionConfig::default(),
         }
     }
 }

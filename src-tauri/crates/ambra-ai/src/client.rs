@@ -1,10 +1,16 @@
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use ambra_core::dto::{AiTestConnectionReceipt, OllamaModelInfo as CoreOllamaModelInfo};
-use ambra_core::{redact_secrets, AiProviderKind, AiSlotConfig, AmbraError};
+use ambra_core::{
+    is_local_ai_endpoint, redact_secrets, AiProviderKind, AiSlotConfig, AmbraError,
+    PrivacyRedactionConfig, PrivacyShield, RedactionHitDto, StreamUnmasker,
+};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+use crate::ocr_blackout::{blackout_sensitive_image_base64, default_ocr_engine, OcrEngineTrait};
 
 pub use ambra_core::AiProviderKind as AiProvider;
 
@@ -228,9 +234,18 @@ pub trait AiClient: Send + Sync {
         -> Result<Vec<OllamaModelInfo>, AmbraError>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HttpAiClient {
     client: reqwest::Client,
+    privacy_shield: Arc<PrivacyShield>,
+    privacy_config: Arc<RwLock<PrivacyRedactionConfig>>,
+    ocr_engine: Arc<dyn OcrEngineTrait>,
+}
+
+impl std::fmt::Debug for HttpAiClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpAiClient").finish_non_exhaustive()
+    }
 }
 
 impl HttpAiClient {
@@ -239,16 +254,148 @@ impl HttpAiClient {
     }
 
     pub fn with_timeout(request_timeout: Duration) -> Result<Self, AmbraError> {
+        Self::with_privacy(
+            request_timeout,
+            Arc::new(PrivacyShield::new()),
+            Arc::new(RwLock::new(PrivacyRedactionConfig::default())),
+            default_ocr_engine(),
+        )
+    }
+
+    pub fn with_privacy(
+        request_timeout: Duration,
+        privacy_shield: Arc<PrivacyShield>,
+        privacy_config: Arc<RwLock<PrivacyRedactionConfig>>,
+        ocr_engine: Arc<dyn OcrEngineTrait>,
+    ) -> Result<Self, AmbraError> {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(request_timeout)
             .build()
             .map_err(|e| AmbraError::AiProvider(format!("Failed to build HTTP client: {e}")))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            privacy_shield,
+            privacy_config,
+            ocr_engine,
+        })
     }
 
     pub fn inner(&self) -> &reqwest::Client {
         &self.client
+    }
+
+    fn current_privacy_config(&self) -> PrivacyRedactionConfig {
+        self.privacy_config
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    async fn prepare_cloud_request(
+        &self,
+        slot: &AiSlotConfig,
+        req: ChatCompletionRequest,
+    ) -> Result<(ChatCompletionRequest, bool), AmbraError> {
+        if is_local_ai_endpoint(slot) {
+            return Ok((req, false));
+        }
+        let cfg = self.current_privacy_config();
+        if !cfg.enabled {
+            return Ok((req, false));
+        }
+
+        let slot_label = format!("{:?}", req.slot).to_ascii_lowercase();
+        let provider_label = format!("{:?}", slot.provider).to_ascii_lowercase();
+        let mut masked_req = req;
+        let mut all_hits: Vec<RedactionHitDto> = Vec::new();
+        let mut total_blackout_boxes = 0usize;
+
+        for msg in &mut masked_req.messages {
+            let text_res = self.privacy_shield.mask_text(&msg.content, &cfg);
+            all_hits.extend(text_res.hits);
+            if text_res.blocked {
+                self.privacy_shield.record_audit(
+                    &slot_label,
+                    &provider_label,
+                    &all_hits,
+                    total_blackout_boxes,
+                    true,
+                );
+                return Err(AmbraError::Validation(
+                    text_res
+                        .block_reason
+                        .unwrap_or_else(|| "隐私脱敏已拦截高危凭证请求".to_string()),
+                ));
+            }
+            msg.content = text_res.masked;
+
+            for tc in &mut msg.tool_calls {
+                let (masked_args, tc_hits, block_reason) =
+                    self.privacy_shield.mask_json_value(&tc.arguments, &cfg);
+                all_hits.extend(tc_hits);
+                if let Some(reason) = block_reason {
+                    self.privacy_shield.record_audit(
+                        &slot_label,
+                        &provider_label,
+                        &all_hits,
+                        total_blackout_boxes,
+                        true,
+                    );
+                    return Err(AmbraError::Validation(reason));
+                }
+                tc.arguments = masked_args;
+            }
+
+            if cfg.image_ocr_blackout {
+                if let Some(img_b64) = msg.image_base64.take() {
+                    let shield = self.privacy_shield.clone();
+                    let cfg_clone = cfg.clone();
+                    let ocr = self.ocr_engine.clone();
+                    let ocr_res = tokio::task::spawn_blocking(move || {
+                        blackout_sensitive_image_base64(&img_b64, &shield, &cfg_clone, ocr.as_ref())
+                    })
+                    .await
+                    .map_err(|e| AmbraError::AiProvider(format!("OCR task join error: {e}")))?;
+
+                    match ocr_res {
+                        Ok(outcome) => {
+                            total_blackout_boxes += outcome.blackout_boxes;
+                            all_hits.extend(outcome.hits);
+                            msg.image_base64 = Some(outcome.image_base64);
+                        }
+                        Err(err) => {
+                            self.privacy_shield.record_audit(
+                                &slot_label,
+                                &provider_label,
+                                &all_hits,
+                                total_blackout_boxes,
+                                true,
+                            );
+                            return Err(err);
+                        }
+                    }
+                }
+            }
+        }
+
+        self.privacy_shield.record_audit(
+            &slot_label,
+            &provider_label,
+            &all_hits,
+            total_blackout_boxes,
+            false,
+        );
+
+        Ok((masked_req, true))
+    }
+
+    fn unmask_response(&self, mut resp: ChatCompletionResponse) -> ChatCompletionResponse {
+        resp.content = self.privacy_shield.unmask_text(&resp.content);
+        for tc in &mut resp.tool_calls {
+            tc.arguments = self.privacy_shield.unmask_json_value(&tc.arguments);
+        }
+        resp
     }
 }
 
@@ -267,8 +414,9 @@ impl AiClient for HttpAiClient {
             ));
         }
         let base_url = resolve_base_url(slot)?;
+        let (req, masked_for_cloud) = self.prepare_cloud_request(slot, req).await?;
 
-        match slot.provider {
+        let resp = match slot.provider {
             AiProviderKind::Openai => {
                 self.openai_complete_chat(&base_url, slot, api_key, &req)
                     .await
@@ -282,6 +430,12 @@ impl AiClient for HttpAiClient {
             AiProviderKind::Disabled => Err(AmbraError::AiProvider(
                 "AI slot provider is disabled".to_string(),
             )),
+        }?;
+
+        if masked_for_cloud {
+            Ok(self.unmask_response(resp))
+        } else {
+            Ok(resp)
         }
     }
 
@@ -299,38 +453,114 @@ impl AiClient for HttpAiClient {
             ));
         }
         let base_url = resolve_base_url(slot)?;
+        let (req, masked_for_cloud) = self.prepare_cloud_request(slot, req).await?;
 
-        match slot.provider {
+        if !masked_for_cloud {
+            return match slot.provider {
+                AiProviderKind::Openai => {
+                    self.openai_complete_chat_stream(&base_url, slot, api_key, &req, &on_delta)
+                        .await
+                }
+                AiProviderKind::Anthropic => {
+                    let key = require_api_key(api_key, "Anthropic")?;
+                    self.anthropic_complete_chat_stream(&base_url, slot, key, &req, &on_delta)
+                        .await
+                }
+                AiProviderKind::Ollama => {
+                    self.ollama_complete_chat_stream(&base_url, slot, &req, &on_delta)
+                        .await
+                }
+                AiProviderKind::Disabled => Err(AmbraError::AiProvider(
+                    "AI slot provider is disabled".to_string(),
+                )),
+            };
+        }
+
+        // Wrap SSE delta channel with cross-chunk StreamUnmasker so split placeholders restore whole.
+        let (raw_tx, mut raw_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let shield = self.privacy_shield.clone();
+        let forward_tx = on_delta;
+        let forwarder = tokio::spawn(async move {
+            let mut unmasker = StreamUnmasker::new(&shield);
+            while let Some(chunk) = raw_rx.recv().await {
+                let clean = unmasker.push(&chunk);
+                if !clean.is_empty() {
+                    let _ = forward_tx.send(clean);
+                }
+            }
+            let tail = unmasker.finish();
+            if !tail.is_empty() {
+                let _ = forward_tx.send(tail);
+            }
+        });
+
+        let stream_res = match slot.provider {
             AiProviderKind::Openai => {
-                self.openai_complete_chat_stream(&base_url, slot, api_key, &req, &on_delta)
+                self.openai_complete_chat_stream(&base_url, slot, api_key, &req, &raw_tx)
                     .await
             }
             AiProviderKind::Anthropic => {
                 let key = require_api_key(api_key, "Anthropic")?;
-                self.anthropic_complete_chat_stream(&base_url, slot, key, &req, &on_delta)
+                self.anthropic_complete_chat_stream(&base_url, slot, key, &req, &raw_tx)
                     .await
             }
             AiProviderKind::Ollama => {
-                self.ollama_complete_chat_stream(&base_url, slot, &req, &on_delta)
+                self.ollama_complete_chat_stream(&base_url, slot, &req, &raw_tx)
                     .await
             }
             AiProviderKind::Disabled => Err(AmbraError::AiProvider(
                 "AI slot provider is disabled".to_string(),
             )),
-        }
+        };
+
+        drop(raw_tx);
+        let _ = forwarder.await;
+        Ok(self.unmask_response(stream_res?))
     }
 
     async fn embed(
         &self,
         slot: &AiSlotConfig,
         api_key: Option<&str>,
-        inputs: Vec<String>,
+        mut inputs: Vec<String>,
     ) -> Result<Vec<Vec<f32>>, AmbraError> {
         validate_slot_for_inference(slot, api_key)?;
         if inputs.is_empty() {
             return Ok(Vec::new());
         }
         let base_url = resolve_base_url(slot)?;
+
+        if !is_local_ai_endpoint(slot) {
+            let cfg = self.current_privacy_config();
+            if cfg.enabled {
+                let mut all_hits = Vec::new();
+                for text in &mut inputs {
+                    let res = self.privacy_shield.mask_text(text, &cfg);
+                    all_hits.extend(res.hits);
+                    if res.blocked {
+                        self.privacy_shield.record_audit(
+                            "embedding",
+                            &format!("{:?}", slot.provider).to_ascii_lowercase(),
+                            &all_hits,
+                            0,
+                            true,
+                        );
+                        return Err(AmbraError::Validation(
+                            res.block_reason
+                                .unwrap_or_else(|| "隐私脱敏已拦截高危凭证嵌入请求".to_string()),
+                        ));
+                    }
+                    *text = res.masked;
+                }
+                self.privacy_shield.record_audit(
+                    "embedding",
+                    &format!("{:?}", slot.provider).to_ascii_lowercase(),
+                    &all_hits,
+                    0,
+                    false,
+                );
+            }
+        }
 
         match slot.provider {
             AiProviderKind::Openai => {
