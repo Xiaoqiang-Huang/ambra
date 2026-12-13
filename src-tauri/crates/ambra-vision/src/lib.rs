@@ -98,6 +98,8 @@ struct EngineRuntimeState {
     last_state: ScreenSenseRunState,
     last_active_app: Option<String>,
     last_block_summary: Option<String>,
+    batch_primary_category: Option<&'static str>,
+    switched_category_since: Option<DateTime<Utc>>,
 }
 
 impl Default for EngineRuntimeState {
@@ -112,6 +114,8 @@ impl Default for EngineRuntimeState {
             last_state: ScreenSenseRunState::Off,
             last_active_app: None,
             last_block_summary: None,
+            batch_primary_category: None,
+            switched_category_since: None,
         }
     }
 }
@@ -251,6 +255,25 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
             config,
         );
 
+        // Track sustained coarse category switch (>= 3 min) for early batch flush (ARCHITECTURE §5.3).
+        if !outcome.privacy_decision.is_blocked() && !snapshot.app_name.trim().is_empty() {
+            let current_cat = coarse_app_category(&snapshot.app_name);
+            match rt.batch_primary_category {
+                None => {
+                    rt.batch_primary_category = Some(current_cat);
+                    rt.switched_category_since = None;
+                }
+                Some(primary) if primary == current_cat => {
+                    rt.switched_category_since = None;
+                }
+                Some(_) => {
+                    if rt.switched_category_since.is_none() {
+                        rt.switched_category_since = Some(now_utc);
+                    }
+                }
+            }
+        }
+
         // Update live FocusSnapshot for ProactivePulseEngine.
         let (snap_app, snap_title) = if outcome.privacy_decision.is_blocked() {
             (String::new(), String::new())
@@ -337,7 +360,18 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
             return false;
         };
         let interval_secs = i64::from(config.batch_interval_min.max(1)) * 60;
-        (now_utc - started).num_seconds() >= interval_secs
+        if (now_utc - started).num_seconds() >= interval_secs {
+            return true;
+        }
+        // Early flush when user sustains a different coarse app category for >= 3 minutes (180s).
+        if let Some(switched_at) = rt.switched_category_since {
+            if (now_utc - switched_at).num_seconds() >= 180
+                && (now_utc - started).num_seconds() >= 60
+            {
+                return true;
+            }
+        }
+        false
     }
 
     pub async fn flush_batch(
@@ -371,6 +405,8 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
             let frames = std::mem::take(&mut rt.batch_frames);
             let staging_files = std::mem::take(&mut rt.staging_files);
             rt.prev_fingerprint = None;
+            rt.batch_primary_category = None;
+            rt.switched_category_since = None;
             let prev = rt.last_block_summary.clone();
 
             (
@@ -508,6 +544,51 @@ impl<W: WindowSource, S: ScreenSource, C: AiClient> ScreenSenseEngine<W, S, C> {
 
 pub fn default_storage_mode_allows_images(mode: ScreenStorageMode) -> bool {
     mode != ScreenStorageMode::MetadataOnly
+}
+
+fn coarse_app_category(app_name: &str) -> &'static str {
+    let lower = app_name.to_ascii_lowercase();
+    if lower.contains("code")
+        || lower.contains("cursor")
+        || lower.contains("idea")
+        || lower.contains("rust")
+        || lower.contains("terminal")
+        || lower.contains("powershell")
+        || lower.contains("wt")
+        || lower.contains("iterm")
+        || lower.contains("git")
+    {
+        "coding"
+    } else if lower.contains("obsidian")
+        || lower.contains("ambra")
+        || lower.contains("notion")
+        || lower.contains("word")
+        || lower.contains("typora")
+        || lower.contains("docs")
+    {
+        "writing"
+    } else if lower.contains("wechat")
+        || lower.contains("weixin")
+        || lower.contains("qq")
+        || lower.contains("slack")
+        || lower.contains("discord")
+        || lower.contains("teams")
+        || lower.contains("feishu")
+        || lower.contains("lark")
+        || lower.contains("dingtalk")
+    {
+        "communication"
+    } else if lower.contains("chrome")
+        || lower.contains("edge")
+        || lower.contains("firefox")
+        || lower.contains("brave")
+        || lower.contains("arc")
+        || lower.contains("safari")
+    {
+        "browser"
+    } else {
+        "other"
+    }
 }
 
 #[cfg(test)]

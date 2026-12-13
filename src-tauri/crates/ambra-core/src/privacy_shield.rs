@@ -120,18 +120,17 @@ pub struct RedactionAuditEntry {
     pub hints: Vec<String>,
 }
 
-/// Returns `true` when the AI slot points to local inference (`Ollama`, `Disabled`, or
-/// loopback host `localhost` / `127.0.0.1` / `::1` / `0.0.0.0`) so cloud redaction is bypassed.
+/// Returns `true` when the AI slot points to local inference (`Disabled`, Ollama with empty
+/// default URL, or any loopback host `localhost` / `127.0.0.1` / `::1` / `0.0.0.0` / `*.localhost`)
+/// so cloud redaction is bypassed. Remote Ollama servers (e.g. cloud GPU endpoints) are NOT treated
+/// as local and still receive full text redaction + OCR blackout.
 pub fn is_local_ai_endpoint(slot: &AiSlotConfig) -> bool {
-    if matches!(
-        slot.provider,
-        AiProviderKind::Ollama | AiProviderKind::Disabled
-    ) {
+    if matches!(slot.provider, AiProviderKind::Disabled) {
         return true;
     }
     let trimmed = slot.base_url.trim();
     if trimmed.is_empty() {
-        return false;
+        return matches!(slot.provider, AiProviderKind::Ollama);
     }
     let after_scheme = trimmed
         .split_once("://")
@@ -468,7 +467,21 @@ impl PrivacyShield {
         image_blackout_boxes: usize,
         blocked: bool,
     ) {
-        if hits.is_empty() && image_blackout_boxes == 0 && !blocked {
+        self.record_audit_with_notes(slot, provider, hits, image_blackout_boxes, blocked, &[]);
+    }
+
+    /// Records a plaintext-free audit entry including optional diagnostic/OCR notes
+    /// (ensuring image OCR inspections and fail-closed blocks are always visible in Settings).
+    pub fn record_audit_with_notes(
+        &self,
+        slot: &str,
+        provider: &str,
+        hits: &[RedactionHitDto],
+        image_blackout_boxes: usize,
+        blocked: bool,
+        extra_hints: &[String],
+    ) {
+        if hits.is_empty() && image_blackout_boxes == 0 && !blocked && extra_hints.is_empty() {
             return;
         }
         let mut kinds = BTreeMap::new();
@@ -483,6 +496,12 @@ impl PrivacyShield {
         }
         if image_blackout_boxes > 0 {
             *kinds.entry("IMAGE_OCR_BLACKOUT".to_string()).or_insert(0) += image_blackout_boxes;
+        }
+        for note in extra_hints {
+            let trimmed = note.trim();
+            if !trimmed.is_empty() && hints.len() < 8 && seen_hints.insert(trimmed.to_string()) {
+                hints.push(trimmed.to_string());
+            }
         }
         let entry = RedactionAuditEntry {
             timestamp: Utc::now().to_rfc3339(),
@@ -1543,7 +1562,7 @@ mod tests {
     }
 
     #[test]
-    fn local_ai_endpoint_detection_skips_ollama_and_loopback() {
+    fn local_ai_endpoint_detection_skips_local_ollama_and_loopback_but_protects_remote_ollama() {
         let mut slot = AiSlotConfig {
             provider: AiProviderKind::Ollama,
             base_url: "http://127.0.0.1:11434".into(),
@@ -1551,6 +1570,13 @@ mod tests {
             enabled: true,
         };
         assert!(is_local_ai_endpoint(&slot));
+        // Empty URL on Ollama defaults to local 127.0.0.1
+        slot.base_url = String::new();
+        assert!(is_local_ai_endpoint(&slot));
+        // Remote / cloud-hosted Ollama MUST NOT bypass cloud privacy shield!
+        slot.base_url = "https://gpu.remote-ollama.example.com".into();
+        assert!(!is_local_ai_endpoint(&slot));
+
         slot.provider = AiProviderKind::Openai;
         slot.base_url = "http://localhost:8000/v1".into();
         assert!(is_local_ai_endpoint(&slot));

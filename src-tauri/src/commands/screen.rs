@@ -51,6 +51,14 @@ pub async fn screen_pause(
 }
 
 #[tauri::command]
+pub async fn screen_resume(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<ScreenSenseStatusDto, AmbraError> {
+    state.resume_screen_sense(Some(&app)).await
+}
+
+#[tauri::command]
 pub async fn screen_get_timeline(
     state: State<'_, AppState>,
     date: String,

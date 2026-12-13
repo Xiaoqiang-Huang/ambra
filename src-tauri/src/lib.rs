@@ -170,6 +170,7 @@ pub fn run() {
             commands::screen::screen_enable_with_consent,
             commands::screen::screen_disable,
             commands::screen::screen_pause,
+            commands::screen::screen_resume,
             commands::screen::screen_get_timeline,
             commands::screen::screen_delete_block,
             commands::screen::screen_purge_today,

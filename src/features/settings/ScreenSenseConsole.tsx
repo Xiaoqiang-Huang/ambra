@@ -6,6 +6,7 @@ import {
   Gauge,
   HardDrive,
   PauseCircle,
+  PlayCircle,
   ShieldAlert,
 } from "lucide-react";
 import { Button, GlassCard, toast } from "../../components";
@@ -37,6 +38,7 @@ export const ScreenSenseConsole: React.FC = () => {
   const requestEnable = useScreenSenseStore((s) => s.requestEnable);
   const disableScreenSense = useScreenSenseStore((s) => s.disableScreenSense);
   const pauseScreenSense = useScreenSenseStore((s) => s.pauseScreenSense);
+  const resumeScreenSense = useScreenSenseStore((s) => s.resumeScreenSense);
   const purgeToday = useScreenSenseStore((s) => s.purgeToday);
   const subscribeScreenEvents = useScreenSenseStore(
     (s) => s.subscribeScreenEvents,
@@ -150,6 +152,13 @@ export const ScreenSenseConsole: React.FC = () => {
     const res = await pauseScreenSense();
     if (res) {
       toast.info("屏幕感知已暂停至今日结束");
+    }
+  };
+
+  const handleResume = async () => {
+    const res = await resumeScreenSense();
+    if (res) {
+      toast.success("已恢复屏幕感知");
     }
   };
 
@@ -347,6 +356,17 @@ export const ScreenSenseConsole: React.FC = () => {
 
       {/* Quick Stop & Purge Controls */}
       <div className="ambra-console-actions">
+        {enabled && status?.state === "paused" && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<PlayCircle size={14} />}
+            disabled={loading}
+            onClick={() => void handleResume()}
+          >
+            恢复感知
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"

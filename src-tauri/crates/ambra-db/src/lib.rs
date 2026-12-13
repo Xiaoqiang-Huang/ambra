@@ -298,9 +298,9 @@ mod tests {
             slots,
             vec![
                 "active_boundaries",
-                "mental_model_digest",
                 "persona_identity",
-                "user_profile"
+                "user_profile",
+                "mental_model_digest"
             ]
         );
 

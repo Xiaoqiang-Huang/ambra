@@ -1365,18 +1365,45 @@ fn build_turn_context_prompt(
         sections.push(format!("## 安全与健康边界提示\n{guard}"));
     }
 
+    // Enforce L0 Core Memory Blocks ordering (active_boundaries pinned first) and ~1200-token char budget.
+    const L0_CORE_MEMORY_CHAR_BUDGET: usize = 3600;
+    let mut ordered_blocks: Vec<_> = ctx.core_blocks.iter().collect();
+    ordered_blocks.sort_by_key(|b| match b.slot.as_str() {
+        "active_boundaries" => 0,
+        "persona_identity" => 1,
+        "user_profile" => 2,
+        "mental_model_digest" => 3,
+        RELATIONSHIP_PROFILE_SLOT => 4,
+        _ => 5,
+    });
+
     let mut non_empty_blocks: Vec<String> = Vec::new();
-    for b in ctx.core_blocks {
+    let mut used_chars = 0usize;
+    for b in ordered_blocks {
         let content = b.content.trim();
         if content.is_empty() {
             continue;
         }
-        if b.slot == RELATIONSHIP_PROFILE_SLOT {
-            if let Some(formatted) = format_relationship_profile_block(content) {
-                non_empty_blocks.push(format!("- 关系画像：{formatted}"));
+        let formatted_line = if b.slot == RELATIONSHIP_PROFILE_SLOT {
+            match format_relationship_profile_block(content) {
+                Some(formatted) => format!("- 关系画像：{formatted}"),
+                None => continue,
             }
         } else {
-            non_empty_blocks.push(format!("- {}: {}", b.slot, content));
+            format!("- {}: {}", b.slot, content)
+        };
+        let remaining = L0_CORE_MEMORY_CHAR_BUDGET.saturating_sub(used_chars);
+        if remaining < 40 {
+            break;
+        }
+        let line_len = formatted_line.chars().count();
+        if line_len <= remaining {
+            used_chars += line_len;
+            non_empty_blocks.push(formatted_line);
+        } else {
+            let clipped: String = formatted_line.chars().take(remaining).collect();
+            non_empty_blocks.push(clipped);
+            break;
         }
     }
     if !non_empty_blocks.is_empty() {

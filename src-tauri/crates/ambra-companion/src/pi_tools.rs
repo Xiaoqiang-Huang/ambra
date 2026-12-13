@@ -19,7 +19,6 @@ use async_trait::async_trait;
 use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::cadence::OpenLoopDraft;
@@ -603,11 +602,44 @@ impl PiTool for MemoryStageCandidateTool {
             _ => MemoryRole::SelfRole,
         };
 
-        let mut hasher = Sha256::new();
-        hasher.update(title.trim().to_lowercase().as_bytes());
-        hasher.update(b"|");
-        hasher.update(content.trim().to_lowercase().as_bytes());
-        let suppression_hash = format!("{:x}", hasher.finalize());
+        let norm_hash = ambra_memory::normalized_content_hash(&content);
+        let supp_hash = ambra_memory::compute_suppression_hash(dimension, &title, &content);
+        let fp = ambra_memory::compute_fingerprint(dimension, &title, &content);
+
+        if self
+            .db
+            .memory()
+            .is_tombstoned(Some(fp), Some(supp_hash.clone()), norm_hash)
+            .await?
+        {
+            return Ok(PiToolResult::ok(
+                format!(
+                    "Skipped staging '{}' because the user previously rejected or forgot it (tombstone protected).",
+                    title
+                ),
+                json!({ "skipped": true, "reason": "tombstoned" }),
+            ));
+        }
+
+        if let Some(existing) = self
+            .db
+            .memory()
+            .list_candidates(Some(ambra_core::dto::CandidateStatus::Pending))
+            .await?
+            .into_iter()
+            .find(|c| {
+                ambra_memory::compute_suppression_hash(c.dimension, &c.title, &c.content)
+                    == supp_hash
+            })
+        {
+            return Ok(PiToolResult::ok(
+                format!(
+                    "Memory candidate '{}' is already pending review ({}).",
+                    existing.title, existing.id
+                ),
+                json!({ "candidateId": existing.id, "title": existing.title, "deduplicated": true }),
+            ));
+        }
 
         let created = self
             .db
@@ -622,7 +654,7 @@ impl PiTool for MemoryStageCandidateTool {
                 confidence: 0.86,
                 salience: 0.80,
                 source_refs: vec![format!("chat:{}", self.session_id)],
-                suppression_hash,
+                suppression_hash: supp_hash,
             })
             .await?;
         self.effects.increment_staged_candidates();
