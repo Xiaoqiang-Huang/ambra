@@ -136,6 +136,8 @@ pub fn run() {
             commands::vault::vault_create_doc,
             commands::vault::vault_delete_doc,
             commands::vault::vault_rename_doc,
+            commands::vault::vault_create_folder,
+            commands::vault::vault_rename_folder,
             commands::vault::vault_save_attachment,
             commands::vault::vault_search_hybrid,
             commands::vault::vault_get_graph,

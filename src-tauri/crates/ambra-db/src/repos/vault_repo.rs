@@ -216,9 +216,38 @@ pub fn upsert_document_tx(
     let tags_json = serde_json::to_string(&input.tags)
         .map_err(|e| AmbraError::Validation(format!("Failed to serialize tags: {e}")))?;
 
+    let has_vec_table = vector_table_exists(conn, VEC_DOC_CHUNKS)?;
+
+    // Snapshot existing ready embeddings by content_hash so unchanged chunks keep
+    // their vectors across edits instead of re-embedding the whole document.
+    let mut cached_embeddings: std::collections::HashMap<String, Vec<u8>> =
+        std::collections::HashMap::new();
+    if has_vec_table && !input.ai_excluded {
+        let mut snap_stmt = conn
+            .prepare(
+                "SELECT c.content_hash, v.embedding
+                 FROM doc_chunks c
+                 INNER JOIN vec_doc_chunks v ON v.chunk_id = c.id
+                 WHERE c.doc_path = ?1 AND c.embedding_status = 'ready'",
+            )
+            .map_err(|e| {
+                AmbraError::Database(format!("Failed to snapshot existing chunk vectors: {e}"))
+            })?;
+        let rows = snap_stmt
+            .query_map(params![input.path], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(|e| {
+                AmbraError::Database(format!("Failed to read existing chunk vectors: {e}"))
+            })?;
+        for row in rows.flatten() {
+            cached_embeddings.entry(row.0).or_insert(row.1);
+        }
+    }
+
     // CRITICAL FTS5 + vec0 invariant: explicitly delete vec_doc_chunks and doc_chunks
     // BEFORE modifying/replacing chunks so AFTER DELETE FTS5 triggers always fire.
-    if vector_table_exists(conn, VEC_DOC_CHUNKS)? {
+    if has_vec_table {
         conn.execute(
             "DELETE FROM vec_doc_chunks
              WHERE chunk_id IN (SELECT id FROM doc_chunks WHERE doc_path = ?1)",
@@ -284,16 +313,44 @@ pub fn upsert_document_tx(
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )
             .map_err(|e| AmbraError::Database(format!("Failed to prepare chunk insert: {e}")))?;
+        let mut restored_vectors: Vec<(i64, Vec<u8>)> = Vec::new();
         for chunk in &input.chunks {
+            let cached = if !input.ai_excluded {
+                cached_embeddings.get(&chunk.content_hash).cloned()
+            } else {
+                None
+            };
+            let status = if cached.is_some() {
+                "ready"
+            } else {
+                initial_emb_status
+            };
             stmt.execute(params![
                 input.path,
                 chunk.heading,
                 chunk.chunk_index as i64,
                 chunk.content,
                 chunk.content_hash,
-                initial_emb_status
+                status
             ])
             .map_err(|e| AmbraError::Database(format!("Failed to insert doc_chunk: {e}")))?;
+            if let Some(vec_bytes) = cached {
+                restored_vectors.push((conn.last_insert_rowid(), vec_bytes));
+            }
+        }
+        if has_vec_table && !restored_vectors.is_empty() {
+            let mut vec_stmt = conn
+                .prepare("INSERT INTO vec_doc_chunks (chunk_id, embedding) VALUES (?1, ?2)")
+                .map_err(|e| {
+                    AmbraError::Database(format!("Failed to prepare vec_doc_chunks restore: {e}"))
+                })?;
+            for (chunk_id, vec_bytes) in restored_vectors {
+                vec_stmt
+                    .execute(params![chunk_id, vec_bytes])
+                    .map_err(|e| {
+                        AmbraError::Database(format!("Failed to restore cached chunk vector: {e}"))
+                    })?;
+            }
         }
     }
 

@@ -254,6 +254,143 @@ impl VaultEngine {
         })
     }
 
+    pub fn create_folder(&self, rel_path: &str) -> Result<String, AmbraError> {
+        let trimmed = rel_path.trim().trim_matches('/').trim_matches('\\');
+        if trimmed.is_empty() {
+            return Err(AmbraError::Validation(
+                "Folder path cannot be empty".to_string(),
+            ));
+        }
+        let target = resolve_safe_vault_path(&self.root, trimmed)?;
+        if target.exists() {
+            if target.is_dir() {
+                return self.relative_forward_slash(&target);
+            }
+            return Err(AmbraError::VaultIo(format!(
+                "A file already exists at folder path: {trimmed}"
+            )));
+        }
+        std::fs::create_dir_all(&target).map_err(|e| {
+            AmbraError::VaultIo(format!(
+                "Failed to create folder '{}': {e}",
+                target.display()
+            ))
+        })?;
+        self.relative_forward_slash(&target)
+    }
+
+    pub fn rename_folder_with_backlinks(
+        &self,
+        old_path: &str,
+        new_path: &str,
+        update_backlinks: bool,
+    ) -> Result<(RenameRewriteResult, Vec<(String, String)>), AmbraError> {
+        let old_target = resolve_safe_vault_path(&self.root, old_path)?;
+        let new_target = resolve_safe_vault_path(&self.root, new_path)?;
+
+        if !old_target.exists() || !old_target.is_dir() {
+            return Err(AmbraError::VaultIo(format!(
+                "Source folder does not exist: {old_path}"
+            )));
+        }
+
+        let old_rel = self.relative_forward_slash(&old_target)?;
+        let new_rel = self.relative_forward_slash(&new_target)?;
+        if old_rel == new_rel {
+            return Ok((
+                RenameRewriteResult {
+                    receipt: RenameReceipt {
+                        old_path: old_rel,
+                        new_path: new_rel,
+                        updated_files: Vec::new(),
+                        updated_link_count: 0,
+                    },
+                    modified_contents: Vec::new(),
+                },
+                Vec::new(),
+            ));
+        }
+        if new_rel.starts_with(&format!("{old_rel}/")) {
+            return Err(AmbraError::Validation(
+                "Cannot move a folder inside itself".to_string(),
+            ));
+        }
+        let is_case_only_rename = cfg!(windows) && old_rel.eq_ignore_ascii_case(&new_rel);
+        if new_target.exists() && !is_case_only_rename {
+            return Err(AmbraError::VaultIo(format!(
+                "Destination folder already exists: {new_path}"
+            )));
+        }
+
+        let pre_rename_paths = self.list_markdown_paths()?;
+        let old_prefix = format!("{old_rel}/");
+        let moved_docs: Vec<(String, String)> = pre_rename_paths
+            .iter()
+            .filter_map(|p| {
+                p.strip_prefix(&old_prefix)
+                    .map(|suffix| (p.clone(), format!("{new_rel}/{suffix}")))
+            })
+            .collect();
+
+        if let Some(parent) = new_target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                AmbraError::VaultIo(format!(
+                    "Failed to create destination parent '{}': {e}",
+                    parent.display()
+                ))
+            })?;
+        }
+        std::fs::rename(&old_target, &new_target).map_err(|e| {
+            AmbraError::VaultIo(format!(
+                "Failed to rename folder '{}' to '{}': {e}",
+                old_target.display(),
+                new_target.display()
+            ))
+        })?;
+
+        let mut updated_files = Vec::new();
+        let mut updated_link_count = 0usize;
+        let mut modified_contents = Vec::new();
+        let mut seen_updated = std::collections::HashSet::new();
+
+        if update_backlinks && !moved_docs.is_empty() {
+            let current_md_paths = self.list_markdown_paths()?;
+            for md_path in current_md_paths {
+                let (mut content, _) = self.read_raw(&md_path)?;
+                let mut file_count = 0usize;
+                for (old_doc, new_doc) in &moved_docs {
+                    let (rewritten, count) =
+                        rewrite_wikilinks(&content, old_doc, new_doc, &pre_rename_paths);
+                    if count > 0 {
+                        content = rewritten;
+                        file_count += count;
+                    }
+                }
+                if file_count > 0 {
+                    let receipt = self.write_atomic(&md_path, &content)?;
+                    if seen_updated.insert(receipt.path.clone()) {
+                        updated_files.push(receipt.path.clone());
+                    }
+                    updated_link_count += file_count;
+                    modified_contents.push((receipt.path, content, receipt.mtime_ms));
+                }
+            }
+        }
+
+        Ok((
+            RenameRewriteResult {
+                receipt: RenameReceipt {
+                    old_path: old_rel,
+                    new_path: new_rel,
+                    updated_files,
+                    updated_link_count,
+                },
+                modified_contents,
+            },
+            moved_docs,
+        ))
+    }
+
     fn relative_forward_slash(&self, abs_path: &Path) -> Result<String, AmbraError> {
         let rel = abs_path.strip_prefix(&self.root).map_err(|_| {
             AmbraError::PathSecurityViolation(format!(

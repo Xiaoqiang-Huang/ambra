@@ -27,7 +27,7 @@ use ambra_vault::{
 };
 use ambra_vision::{OsScreenSource, OsWindowSource, ScreenSenseEngine, VisionStateService};
 use chrono::{DateTime, Duration as ChronoDuration, Local, Utc};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::AbortHandle;
 
@@ -717,6 +717,13 @@ impl AppState {
         }
 
         if let Some(handle) = app_handle {
+            // Allow WebView asset protocol to render Vault images/attachments (e.g. Attachments/*.png)
+            if let Err(err) = handle
+                .asset_protocol_scope()
+                .allow_directory(&canonical_root, true)
+            {
+                eprintln!("[Ambra] Vault asset scope allow_directory warning: {err}");
+            }
             let _ = handle.emit(
                 "vault:index-updated",
                 VaultIndexUpdatedPayload {
