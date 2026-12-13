@@ -15,6 +15,8 @@ import type {
   ChatSessionDto,
   CompanionRelationMode,
   CompanionStateDto,
+  CommunityPetInstallRequest,
+  CommunityPetItemDto,
   CustomizationDirKind,
   DailyDraftResult,
   DeepPartial,
@@ -484,6 +486,24 @@ export function petInstallFromDir(srcPath: string): Promise<PetPackDto> {
   return invoke<PetPackDto>("pet_install_from_dir", { srcPath });
 }
 
+export function petInstallFromZip(srcPath: string): Promise<PetPackDto> {
+  return invoke<PetPackDto>("pet_install_from_zip", { srcPath });
+}
+
+export function petFetchCommunityCatalog(): Promise<CommunityPetItemDto[]> {
+  return invoke<CommunityPetItemDto[]>("pet_fetch_community_catalog");
+}
+
+export function petInstallCommunityPet(
+  request: CommunityPetInstallRequest,
+): Promise<PetPackDto> {
+  return invoke<PetPackDto>("pet_install_community_pet", { request });
+}
+
+export function petInstallFromUrl(url: string): Promise<PetPackDto> {
+  return invoke<PetPackDto>("pet_install_from_url", { url });
+}
+
 export function petCreateFromImages(
   request: PetCreateRequest,
 ): Promise<PetPackDto> {
@@ -593,6 +613,10 @@ export const ipc = {
     themeWriteTemplate,
     petList,
     petInstallFromDir,
+    petInstallFromZip,
+    petFetchCommunityCatalog,
+    petInstallCommunityPet,
+    petInstallFromUrl,
     petCreateFromImages,
     petDelete,
     petApply,

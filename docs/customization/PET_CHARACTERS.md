@@ -61,17 +61,22 @@ Ambra 默认内置 MIT 开源社区二创「铁山坤」`8×9` 透明帧动画�
 
 ---
 
-## 二、一键导入 GitHub 社区 Codex / DSH 二创精灵图桌宠（`8×9` 帧动画 + 可选语音）
+## 二、在线社区目录、GitHub 链接与 `.zip` 压缩包一键安装
 
-Ambra 原生兼容社区广泛流行的 **OpenAI Codex 桌宠格式（`8 列 × 9 行`，单格 `192×208`）** 与 **DSH 精灵图仓库结构**（例如社区二创仓库 `cxk-codex-pet`、`dsh-kun-like-pet`、`awesome-codex-pet` 收录的任意角色包）：
+Ambra 原生兼容社区广泛流行的 **OpenAI Codex 桌宠格式（`8 列 × 9 行`，单格 `192×208`）** 与 **DSH 精灵图仓库结构**，并提供三种零门槛安装方式：
 
-1. 将你喜欢的社区桌宠仓库下载或 `git clone` 到本地电脑任意目录。
-2. 打开 Ambra → **系统设置 → 桌宠角色 → 导入角色文件夹**。
-3. 直接选中以下任意一种目录，Ambra 会自动识别并安全导入精灵图与可选完成提示音（自动跳过无关脚本文件）：
-   - Codex 仓库根目录（含 `pets/<id>/pet.json` 与 `spritesheet.webp`）
-   - 单个 Codex 桌宠目录（含 Codex 格式 `pet.json` 与 `spritesheet.webp`）
-   - DSH 仓库目录或 `assets/` 目录（含 `spritesheet.webp` / `spritesheet.png` 及可选 `voice.mp3`）
-4. 也支持自行编写标准 Ambra `renderer: "spritesheet"` 的 `pet.json`，自由指定 `cols` / `rows` / `fps` / 每行有效帧数 `frames` 与 `sound` 音效路径。
+1. **内置「开源社区桌宠目录」（`awesome-codex-pet`，388+ 免费角色）**：
+   - 打开 **系统设置 → 桌宠角色**，在「开源社区桌宠市场」点击 **加载社区开源目录**；
+   - 按中英文名、作者或分类（游戏角色 / 动漫角色 / 吉祥物 / 动物伙伴 / 网络梗图等）搜索预览，点击 **一键安装** 即可自动下载并切换。
+2. **输入 GitHub 仓库或 HTTPS `.zip` 链接一键下载安装**：
+   - 直接输入 `owner/repo`（例如 `timerring/codex-pet-naiwa`、`chen0416ccc-cpu/cxk-codex-pet`）、完整 GitHub 仓库链接，或任意 HTTPS `.zip` 直链，点击 **下载并安装** 即可。
+3. **本地 `.zip` 压缩包 / 文件夹导入**：
+   - 点击 **导入 ZIP 压缩包** 可直接选择从 GitHub 下载的 `Download ZIP`（自动解包外层目录，无需手动解压）；
+   - 点击 **导入角色文件夹** 可直接选中以下任意目录，自动跳过无关脚本文件并安全导入精灵图与可选完成提示音：
+     - Codex 仓库根目录（含 `pets/<id>/pet.json` 与 `spritesheet.webp`）
+     - 单个 Codex 桌宠目录（含 Codex 格式 `pet.json` 与 `spritesheet.webp`）
+     - DSH 仓库目录或 `assets/` 目录（含 `spritesheet.webp` / `spritesheet.png` 及可选 `voice.mp3`）
+   - 也支持自行编写标准 Ambra `renderer: "spritesheet"` 的 `pet.json`，自由指定 `cols` / `rows` / `fps` / 每行有效帧数 `frames` 与 `sound` 音效路径。
 
 ---
 
