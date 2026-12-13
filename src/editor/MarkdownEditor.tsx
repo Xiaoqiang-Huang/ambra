@@ -6,7 +6,17 @@ import React, {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from "react";
+import {
+  Bold,
+  Code,
+  Highlighter,
+  Italic,
+  Link,
+  Link2,
+  Strikethrough,
+} from "lucide-react";
 import {
   resolveWikilinkInPaths,
   type EditorViewMode,
@@ -20,9 +30,14 @@ import "./editor.css";
 import { findFrontmatterSpan } from "./frontmatterFoldExtension";
 import type { SaveAttachmentFn } from "./imagePasteHandler";
 import {
+  extractLineImages,
+  resolveVaultImageSrc,
+} from "./imagePreviewExtension";
+import {
   applyMarkdownFormat,
   type MarkdownFormatAction,
 } from "./markdownFormatting";
+import { parseMarkdownTable } from "./tablePreviewExtension";
 
 function defaultBodyCursorAnchor(rawContent: string): number {
   const doc = Text.of(rawContent.split(/\r?\n/));
@@ -45,9 +60,16 @@ export interface MarkdownEditorHandle {
   focus: () => void;
 }
 
+export interface EditorCursorPosition {
+  line: number;
+  col: number;
+  selectedChars: number;
+}
+
 export interface MarkdownEditorProps {
   docPath: string;
   content: string;
+  vaultRootPath?: string | null;
   viewMode?: EditorViewMode;
   theme?: "light" | "dark";
   measure?: EditorMeasureMode;
@@ -57,6 +79,7 @@ export interface MarkdownEditorProps {
   onSave?: (content: string) => void | Promise<unknown>;
   onOpenWikilink?: (target: string) => void;
   onSaveAttachment?: SaveAttachmentFn;
+  onCursorChange?: (cursor: EditorCursorPosition) => void;
   autoSaveDelayMs?: number;
   readOnly?: boolean;
   className?: string;
@@ -66,10 +89,12 @@ function renderInlineMarkdown(
   text: string,
   allNotePaths: string[],
   onOpenWikilink?: (target: string) => void,
+  vaultRootPath?: string | null,
+  docPath?: string,
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const tokenRegex =
-    /(`[^`\n]+`|\[\[[^\]\n]+\]\]|==[^=\n]+==|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\([^)\n]+\))/g;
+    /(!\[[^\]\n]*\]\([^)\n]+\)|!\[\[[^\]\n]+\]\]|`[^`\n]+`|\[\[[^\]\n]+\]\]|\$\$[^$\n]+\$\$|\$[^$\n]+\$|==[^=\n]+==|~~[^~\n]+~~|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\([^)\n]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let keyIdx = 0;
@@ -82,7 +107,26 @@ function renderInlineMarkdown(
     keyIdx += 1;
     const key = `tok_${keyIdx}`;
 
-    if (token.startsWith("`") && token.endsWith("`")) {
+    if (token.startsWith("![")) {
+      const parsedImgs = extractLineImages(token, 0);
+      const img = parsedImgs[0];
+      if (img) {
+        const src = resolveVaultImageSrc(img.rawTarget, vaultRootPath, docPath);
+        nodes.push(
+          <span key={key} className="cm-ambra-image-widget is-reading">
+            <img
+              src={src}
+              alt={img.alt || "文档图片"}
+              loading="lazy"
+              style={img.widthPx ? { maxWidth: `${img.widthPx}px` } : undefined}
+            />
+            {img.alt && <span className="cm-ambra-image-caption">{img.alt}</span>}
+          </span>,
+        );
+      } else {
+        nodes.push(token);
+      }
+    } else if (token.startsWith("`") && token.endsWith("`")) {
       nodes.push(
         <code key={key} className="cm-ambra-inline-code">
           {token.slice(1, -1)}
@@ -105,11 +149,29 @@ function renderInlineMarkdown(
           {label}
         </button>,
       );
+    } else if (token.startsWith("$$") && token.endsWith("$$")) {
+      nodes.push(
+        <span key={key} className="cm-ambra-math-block">
+          {token.slice(2, -2)}
+        </span>,
+      );
+    } else if (token.startsWith("$") && token.endsWith("$")) {
+      nodes.push(
+        <span key={key} className="cm-ambra-math-inline">
+          {token.slice(1, -1)}
+        </span>,
+      );
     } else if (token.startsWith("==") && token.endsWith("==")) {
       nodes.push(
         <mark key={key} className="cm-ambra-highlight">
           {token.slice(2, -2)}
         </mark>,
+      );
+    } else if (token.startsWith("~~") && token.endsWith("~~")) {
+      nodes.push(
+        <del key={key} className="cm-ambra-strike">
+          {token.slice(2, -2)}
+        </del>,
       );
     } else if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
@@ -147,6 +209,8 @@ function renderInlineMarkdown(
 }
 
 interface ReadingModeViewProps {
+  docPath: string;
+  vaultRootPath?: string | null;
   content: string;
   allNotePaths: string[];
   jumpToLine?: EditorJumpRequest | null;
@@ -155,6 +219,8 @@ interface ReadingModeViewProps {
 }
 
 const ReadingModeView: React.FC<ReadingModeViewProps> = ({
+  docPath,
+  vaultRootPath,
   content,
   allNotePaths,
   jumpToLine,
@@ -162,6 +228,7 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
   onChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!jumpToLine || !containerRef.current) return;
@@ -220,6 +287,7 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
 
       if (line.trimStart().startsWith("```")) {
         const startLine = i;
+        const lang = line.trim().slice(3).trim();
         const codeLines: string[] = [];
         i += 1;
         while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
@@ -227,11 +295,102 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
           i += 1;
         }
         if (i < lines.length) i += 1;
+        const body = codeLines.join("\n");
+        const blockKey = `code_${startLine}`;
         elements.push(
-          <pre key={`code_${startLine}`}>
-            <code>{codeLines.join("\n")}</code>
-          </pre>,
+          <div key={blockKey} className="ambra-reading-codeblock">
+            <div className="ambra-reading-codeblock-head">
+              <span className="cm-ambra-code-lang">{lang || "code"}</span>
+              <button
+                type="button"
+                className="cm-ambra-code-copy"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(body);
+                  setCopiedKey(blockKey);
+                  window.setTimeout(() => setCopiedKey(null), 1400);
+                }}
+              >
+                {copiedKey === blockKey ? "已复制" : "复制"}
+              </button>
+            </div>
+            <pre>
+              <code>{body}</code>
+            </pre>
+          </div>,
         );
+        continue;
+      }
+
+      if (line.trim() === "$$") {
+        const startLine = i;
+        const mathLines: string[] = [];
+        i += 1;
+        while (i < lines.length && lines[i].trim() !== "$$") {
+          mathLines.push(lines[i]);
+          i += 1;
+        }
+        if (i < lines.length) i += 1;
+        elements.push(
+          <div key={`math_${startLine}`} className="ambra-reading-math-block">
+            {mathLines.join("\n")}
+          </div>,
+        );
+        continue;
+      }
+
+      if (/^\s{0,3}(?:[-*_]\s*){3,}$/.test(line)) {
+        elements.push(<hr key={`hr_${i}`} className="ambra-reading-hr" />);
+        i += 1;
+        continue;
+      }
+
+      const table = parseMarkdownTable(lines, i);
+      if (table) {
+        elements.push(
+          <div key={`tbl_${i}`} className="cm-ambra-table-widget is-reading">
+            <table className="ambra-md-table">
+              <thead>
+                <tr>
+                  {table.headers.map((h, hIdx) => (
+                    <th
+                      key={hIdx}
+                      style={{ textAlign: table.alignments[hIdx] ?? "left" }}
+                    >
+                      {renderInlineMarkdown(
+                        h,
+                        allNotePaths,
+                        onOpenWikilink,
+                        vaultRootPath,
+                        docPath,
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {row.map((cell, cIdx) => (
+                      <td
+                        key={cIdx}
+                        style={{ textAlign: table.alignments[cIdx] ?? "left" }}
+                      >
+                        {renderInlineMarkdown(
+                          cell,
+                          allNotePaths,
+                          onOpenWikilink,
+                          vaultRootPath,
+                          docPath,
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        );
+        i = table.endLine + 1;
         continue;
       }
 
@@ -242,6 +401,8 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
           headingMatch[2],
           allNotePaths,
           onOpenWikilink,
+          vaultRootPath,
+          docPath,
         );
         const key = `h_${i}`;
         const lineNo = i + 1;
@@ -270,12 +431,72 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
               aria-label="切换任务完成状态"
               onChange={() => toggleLineCheckbox(lineIdx, checked)}
             />
-            <span>
-              {renderInlineMarkdown(taskMatch[4], allNotePaths, onOpenWikilink)}
+            <span className={checked ? "is-checked" : undefined}>
+              {renderInlineMarkdown(
+                taskMatch[4],
+                allNotePaths,
+                onOpenWikilink,
+                vaultRootPath,
+                docPath,
+              )}
             </span>
           </div>,
         );
         i += 1;
+        continue;
+      }
+
+      if (/^\s*[-*+]\s+/.test(line)) {
+        const startLine = i;
+        const listItems: string[] = [];
+        while (
+          i < lines.length &&
+          /^\s*[-*+]\s+/.test(lines[i]) &&
+          !/^\s*[-*+]\s+\[[ xX]\]/.test(lines[i])
+        ) {
+          listItems.push(lines[i].replace(/^\s*[-*+]\s+/, ""));
+          i += 1;
+        }
+        elements.push(
+          <ul key={`ul_${startLine}`} className="ambra-reading-list">
+            {listItems.map((item, idx) => (
+              <li key={idx}>
+                {renderInlineMarkdown(
+                  item,
+                  allNotePaths,
+                  onOpenWikilink,
+                  vaultRootPath,
+                  docPath,
+                )}
+              </li>
+            ))}
+          </ul>,
+        );
+        continue;
+      }
+
+      if (/^\s*\d+[.)]\s+/.test(line)) {
+        const startLine = i;
+        const listItems: string[] = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          listItems.push(lines[i].replace(/^\s*\d+[.)]\s+/, ""));
+          i += 1;
+        }
+        elements.push(
+          <ol key={`ol_${startLine}`} className="ambra-reading-list">
+            {listItems.map((item, idx) => (
+              <li key={idx}>
+                {renderInlineMarkdown(
+                  item,
+                  allNotePaths,
+                  onOpenWikilink,
+                  vaultRootPath,
+                  docPath,
+                )}
+              </li>
+            ))}
+          </ol>,
+        );
         continue;
       }
 
@@ -286,28 +507,64 @@ const ReadingModeView: React.FC<ReadingModeViewProps> = ({
           quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
           i += 1;
         }
-        elements.push(
-          <blockquote key={`bq_${startLine}`}>
-            {renderInlineMarkdown(
-              quoteLines.join(" "),
-              allNotePaths,
-              onOpenWikilink,
-            )}
-          </blockquote>,
-        );
+        const calloutMatch = quoteLines[0]?.match(/^\[!([a-zA-Z0-9_-]+)\]\s*(.*)$/);
+        if (calloutMatch) {
+          const calloutKind = calloutMatch[1].toLowerCase();
+          const calloutTitle = calloutMatch[2].trim() || calloutKind.toUpperCase();
+          const bodyLines = quoteLines.slice(1);
+          elements.push(
+            <div
+              key={`callout_${startLine}`}
+              className={`ambra-reading-callout cm-ambra-callout-${calloutKind}`}
+            >
+              <div className="ambra-reading-callout-title">
+                {calloutTitle}
+              </div>
+              {bodyLines.length > 0 && (
+                <p>
+                  {renderInlineMarkdown(
+                    bodyLines.join(" "),
+                    allNotePaths,
+                    onOpenWikilink,
+                    vaultRootPath,
+                    docPath,
+                  )}
+                </p>
+              )}
+            </div>,
+          );
+        } else {
+          elements.push(
+            <blockquote key={`bq_${startLine}`}>
+              {renderInlineMarkdown(
+                quoteLines.join(" "),
+                allNotePaths,
+                onOpenWikilink,
+                vaultRootPath,
+                docPath,
+              )}
+            </blockquote>,
+          );
+        }
         continue;
       }
 
       elements.push(
         <p key={`p_${i}`}>
-          {renderInlineMarkdown(line, allNotePaths, onOpenWikilink)}
+          {renderInlineMarkdown(
+            line,
+            allNotePaths,
+            onOpenWikilink,
+            vaultRootPath,
+            docPath,
+          )}
         </p>,
       );
       i += 1;
     }
 
     return elements;
-  }, [allNotePaths, content, onChange, onOpenWikilink]);
+  }, [allNotePaths, content, copiedKey, docPath, onChange, onOpenWikilink, vaultRootPath]);
 
   return (
     <div
@@ -329,6 +586,7 @@ export const MarkdownEditor = forwardRef<
     {
       docPath,
       content,
+      vaultRootPath = null,
       viewMode = "live-preview",
       theme = "light",
       measure = "wide",
@@ -338,15 +596,21 @@ export const MarkdownEditor = forwardRef<
       onSave,
       onOpenWikilink,
       onSaveAttachment,
+      onCursorChange,
       autoSaveDelayMs = 800,
       readOnly = false,
       className = "",
     },
     ref,
   ) => {
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
+  const [selectionBar, setSelectionBar] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
 
   useImperativeHandle(
     ref,
@@ -371,14 +635,20 @@ export const MarkdownEditor = forwardRef<
   const onSaveRef = useRef(onSave);
   const onOpenWikilinkRef = useRef(onOpenWikilink);
   const onSaveAttachmentRef = useRef(onSaveAttachment);
+  const onCursorChangeRef = useRef(onCursorChange);
   const allNotePathsRef = useRef(allNotePaths);
+  const vaultRootPathRef = useRef(vaultRootPath);
+  const docPathRef = useRef(docPath);
   const autoSaveDelayRef = useRef(autoSaveDelayMs);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onOpenWikilinkRef.current = onOpenWikilink;
   onSaveAttachmentRef.current = onSaveAttachment;
+  onCursorChangeRef.current = onCursorChange;
   allNotePathsRef.current = allNotePaths;
+  vaultRootPathRef.current = vaultRootPath;
+  docPathRef.current = docPath;
   autoSaveDelayRef.current = autoSaveDelayMs;
 
   const clearAutoSaveTimer = () => {
@@ -409,6 +679,8 @@ export const MarkdownEditor = forwardRef<
       viewMode,
       theme,
       getAllNotePaths: () => allNotePathsRef.current,
+      getVaultRootPath: () => vaultRootPathRef.current,
+      getDocPath: () => docPathRef.current,
       onOpenWikilink: (target) => onOpenWikilinkRef.current?.(target),
       getSaveAttachment: () => onSaveAttachmentRef.current,
       onSaveShortcut: () => {
@@ -432,20 +704,58 @@ export const MarkdownEditor = forwardRef<
       extensions: [
         ...baseExtensions,
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          const isExternal = update.transactions.some((tr) =>
-            tr.annotation(ExternalSyncAnnotation),
-          );
-          if (isExternal) return;
+          if (update.docChanged) {
+            const isExternal = update.transactions.some((tr) =>
+              tr.annotation(ExternalSyncAnnotation),
+            );
+            if (!isExternal) {
+              const nextDoc = update.state.doc.toString();
+              onChangeRef.current?.(nextDoc);
 
-          const nextDoc = update.state.doc.toString();
-          onChangeRef.current?.(nextDoc);
+              clearAutoSaveTimer();
+              if (onSaveRef.current && autoSaveDelayRef.current > 0) {
+                autoSaveTimerRef.current = window.setTimeout(() => {
+                  void onSaveRef.current?.(nextDoc);
+                }, autoSaveDelayRef.current);
+              }
+            }
+          }
 
-          clearAutoSaveTimer();
-          if (onSaveRef.current && autoSaveDelayRef.current > 0) {
-            autoSaveTimerRef.current = window.setTimeout(() => {
-              void onSaveRef.current?.(nextDoc);
-            }, autoSaveDelayRef.current);
+          if (update.selectionSet || update.docChanged) {
+            const sel = update.state.selection.main;
+            const lineObj = update.state.doc.lineAt(sel.head);
+            const selectedChars = Math.abs(sel.to - sel.from);
+            onCursorChangeRef.current?.({
+              line: lineObj.number,
+              col: sel.head - lineObj.from + 1,
+              selectedChars,
+            });
+
+            if (selectedChars > 0 && !readOnly) {
+              try {
+                const shellRect = shellRef.current?.getBoundingClientRect();
+                const coords = update.view.coordsAtPos(sel.from);
+                if (
+                  shellRect &&
+                  coords &&
+                  (coords.top !== 0 || coords.left !== 0)
+                ) {
+                  setSelectionBar({
+                    top: Math.max(8, coords.top - shellRect.top - 42),
+                    left: Math.min(
+                      Math.max(16, coords.left - shellRect.left),
+                      Math.max(16, shellRect.width - 260),
+                    ),
+                  });
+                } else {
+                  setSelectionBar({ top: 10, left: 20 });
+                }
+              } catch {
+                setSelectionBar({ top: 10, left: 20 });
+              }
+            } else {
+              setSelectionBar(null);
+            }
           }
         }),
       ],
@@ -499,6 +809,8 @@ export const MarkdownEditor = forwardRef<
           createModeExtensions({
             viewMode,
             getAllNotePaths: () => allNotePathsRef.current,
+            getVaultRootPath: () => vaultRootPathRef.current,
+            getDocPath: () => docPathRef.current,
             onOpenWikilink: (target) => onOpenWikilinkRef.current?.(target),
           }),
         ),
@@ -532,8 +844,15 @@ export const MarkdownEditor = forwardRef<
     view.focus();
   }, [jumpToLine, viewMode]);
 
+  const handleFloatingFormat = (action: MarkdownFormatAction) => {
+    if (viewRef.current) {
+      applyMarkdownFormat(viewRef.current, action);
+    }
+  };
+
   return (
     <div
+      ref={shellRef}
       className={`ambra-editor-shell ${className}`.trim()}
       data-testid="ambra-markdown-editor"
       data-doc-path={docPath}
@@ -542,6 +861,8 @@ export const MarkdownEditor = forwardRef<
     >
       {viewMode === "reading" ? (
         <ReadingModeView
+          docPath={docPath}
+          vaultRootPath={vaultRootPath}
           content={content}
           allNotePaths={allNotePaths}
           jumpToLine={jumpToLine}
@@ -549,11 +870,87 @@ export const MarkdownEditor = forwardRef<
           onChange={onChange}
         />
       ) : (
-        <div
-          ref={hostRef}
-          className="ambra-editor-cm-host"
-          data-testid="ambra-cm-host"
-        />
+        <>
+          {selectionBar && !readOnly && (
+            <div
+              className="ambra-selection-toolbar"
+              data-testid="editor-selection-toolbar"
+              role="toolbar"
+              aria-label="选中文本浮动排版栏"
+              style={{ top: selectionBar.top, left: selectionBar.left }}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="加粗 (Ctrl+B)"
+                aria-label="浮动加粗"
+                onClick={() => handleFloatingFormat("bold")}
+              >
+                <Bold size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="斜体 (Ctrl+I)"
+                aria-label="浮动斜体"
+                onClick={() => handleFloatingFormat("italic")}
+              >
+                <Italic size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="删除线 (Ctrl+Shift+X)"
+                aria-label="浮动删除线"
+                onClick={() => handleFloatingFormat("strikethrough")}
+              >
+                <Strikethrough size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="高亮 (Ctrl+Shift+H)"
+                aria-label="浮动高亮"
+                onClick={() => handleFloatingFormat("highlight")}
+              >
+                <Highlighter size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="行内代码 (Ctrl+E)"
+                aria-label="浮动行内代码"
+                onClick={() => handleFloatingFormat("inline-code")}
+              >
+                <Code size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="超链接 (Ctrl+K)"
+                aria-label="浮动超链接"
+                onClick={() => handleFloatingFormat("link")}
+              >
+                <Link size={13} />
+              </button>
+              <button
+                type="button"
+                className="ambra-sel-btn"
+                title="双向链接 [[]]"
+                aria-label="浮动双链"
+                onClick={() => handleFloatingFormat("wikilink")}
+              >
+                <Link2 size={13} />
+              </button>
+            </div>
+          )}
+          <div
+            ref={hostRef}
+            className="ambra-editor-cm-host"
+            data-testid="ambra-cm-host"
+          />
+        </>
       )}
     </div>
   );

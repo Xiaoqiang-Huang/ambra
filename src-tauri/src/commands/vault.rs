@@ -86,6 +86,33 @@ pub async fn vault_rename_doc(
 }
 
 #[tauri::command]
+pub async fn vault_create_folder(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    path: String,
+) -> Result<String, AmbraError> {
+    state.vault_create_folder(path, Some(&app)).await
+}
+
+#[tauri::command]
+pub async fn vault_rename_folder(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    old_path: String,
+    new_path: String,
+    update_backlinks: Option<bool>,
+) -> Result<RenameReceipt, AmbraError> {
+    state
+        .vault_rename_folder(
+            old_path,
+            new_path,
+            update_backlinks.unwrap_or(true),
+            Some(&app),
+        )
+        .await
+}
+
+#[tauri::command]
 pub async fn vault_save_attachment(
     state: State<'_, AppState>,
     doc_path: String,
@@ -390,6 +417,99 @@ impl AppState {
                 VaultIndexUpdatedPayload {
                     changed_paths,
                     removed_paths: vec![norm_old],
+                },
+            );
+        }
+
+        self.spawn_background_embedding(&runtime.db);
+        Ok(rewrite.receipt)
+    }
+
+    pub async fn vault_create_folder(
+        &self,
+        rel_path: String,
+        app_handle: Option<&AppHandle>,
+    ) -> Result<String, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let created = runtime.vault.create_folder(&rel_path)?;
+        if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
+            let _ = handle.emit(
+                "vault:index-updated",
+                VaultIndexUpdatedPayload {
+                    changed_paths: Vec::new(),
+                    removed_paths: Vec::new(),
+                },
+            );
+        }
+        Ok(created)
+    }
+
+    pub async fn vault_rename_folder(
+        &self,
+        old_path: String,
+        new_path: String,
+        update_backlinks: bool,
+        app_handle: Option<&AppHandle>,
+    ) -> Result<RenameReceipt, AmbraError> {
+        let runtime = self.require_active_vault().await?;
+        let (rewrite, moved_docs) =
+            runtime
+                .vault
+                .rename_folder_with_backlinks(&old_path, &new_path, update_backlinks)?;
+        let all_paths = runtime.vault.list_markdown_paths()?;
+
+        let mut changed_set: HashSet<String> = HashSet::new();
+        let mut removed_paths: Vec<String> = Vec::new();
+        for (old_doc, new_doc) in &moved_docs {
+            removed_paths.push(old_doc.clone());
+            changed_set.insert(new_doc.clone());
+            if let Ok((content, mtime)) = runtime.vault.read_raw(new_doc) {
+                let parsed = parse_document(new_doc, &content, mtime, &all_paths);
+                let title = parsed.title.clone();
+                if runtime
+                    .db
+                    .vault()
+                    .rename_document_path(old_doc.clone(), new_doc.clone(), Some(title))
+                    .await
+                    .is_err()
+                {
+                    let _ = runtime
+                        .db
+                        .vault()
+                        .upsert_document(parsed_to_upsert_input(parsed))
+                        .await;
+                }
+            }
+        }
+        for (mod_path, mod_content, mod_mtime) in rewrite.modified_contents {
+            let parsed = parse_document(&mod_path, &mod_content, mod_mtime, &all_paths);
+            changed_set.insert(parsed.path.clone());
+            runtime
+                .db
+                .vault()
+                .upsert_document(parsed_to_upsert_input(parsed))
+                .await?;
+        }
+
+        {
+            let mut active = self.active_doc_path.write().await;
+            if let Some(curr) = active.clone() {
+                if let Some((_, next_doc)) = moved_docs.iter().find(|(o, _)| o == &curr) {
+                    *active = Some(next_doc.clone());
+                }
+            }
+        }
+
+        if let Some(handle) = app_handle {
+            self.set_app_handle(handle);
+            let mut changed_paths: Vec<String> = changed_set.into_iter().collect();
+            changed_paths.sort();
+            let _ = handle.emit(
+                "vault:index-updated",
+                VaultIndexUpdatedPayload {
+                    changed_paths,
+                    removed_paths,
                 },
             );
         }

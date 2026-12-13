@@ -4,6 +4,7 @@
 
 .ambra-editor-shell {
   --editor-measure-max: 920px;
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -283,4 +284,317 @@
   gap: 8px;
   list-style: none;
   margin: 4px 0;
+}
+
+.ambra-reading-task-item .is-checked {
+  text-decoration: line-through;
+  color: var(--lg-muted, #6e675f);
+}
+
+/* ---------- Obsidian-Grade Live Preview & Reading Enhancements ---------- */
+
+[data-theme="dark"] .ambra-editor-shell {
+  --cm-syn-keyword: #c4b5fd;
+  --cm-syn-string: #86efac;
+  --cm-syn-number: #fdba74;
+  --cm-syn-comment: #94a3b8;
+  --cm-syn-fn: #93c5fd;
+  --cm-syn-type: #5eead4;
+  --cm-syn-prop: #7dd3fc;
+  --cm-syn-tag: #fda4af;
+  --cm-syn-op: #cbd5e1;
+}
+
+/* Strikethrough & Math */
+.cm-ambra-strike {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.cm-ambra-math-inline {
+  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+  font-style: italic;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(139, 92, 246, 0.08);
+  color: var(--lg-ink, #181614);
+}
+
+.cm-ambra-math-block,
+.ambra-reading-math-block {
+  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+  font-style: italic;
+  font-size: 1.08em;
+  display: block;
+  text-align: center;
+  padding: 10px 14px;
+  margin: 10px auto;
+  border-radius: 10px;
+  background: rgba(139, 92, 246, 0.07);
+  border: 1px dashed rgba(139, 92, 246, 0.28);
+}
+
+/* Horizontal Rule */
+.cm-ambra-hr-widget {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  vertical-align: middle;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--lg-hairline-strong, rgba(28, 25, 23, 0.22)) 15%,
+    var(--lg-hairline-strong, rgba(28, 25, 23, 0.22)) 85%,
+    transparent
+  );
+}
+
+.ambra-reading-hr {
+  border: none;
+  height: 1px;
+  margin: 1.4em auto;
+  background: var(--lg-hairline, rgba(28, 25, 23, 0.14));
+}
+
+/* Normal Blockquotes & Colored Callout Variants */
+.cm-ambra-blockquote-line {
+  border-left: 2.5px solid var(--lg-accent-border, rgba(184, 106, 30, 0.45));
+  padding-left: 14px !important;
+  color: var(--lg-muted, #6e675f);
+}
+
+.cm-ambra-callout-tip {
+  border-left-color: #10b981;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.cm-ambra-callout-warning,
+.cm-ambra-callout-caution {
+  border-left-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.09);
+}
+
+.cm-ambra-callout-important {
+  border-left-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.09);
+}
+
+.ambra-reading-callout {
+  margin: 1em auto;
+  padding: 11px 16px;
+  border-left: 3px solid var(--lg-accent, #b86a1e);
+  background: var(--lg-nudge-bg, #f8f4ec);
+  border-radius: 0 12px 12px 0;
+}
+
+.ambra-reading-callout-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  color: var(--lg-ink, #181614);
+}
+
+.ambra-reading-callout p {
+  margin: 0;
+}
+
+/* Fenced Code Block Card + Copy Button */
+.cm-ambra-codeblock-line {
+  font-family: var(--lg-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 13.5px;
+  line-height: 1.62;
+  background: var(--lg-surface-subtle, rgba(28, 25, 23, 0.045));
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  border-left: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.08));
+  border-right: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.08));
+}
+
+.cm-ambra-codeblock-start {
+  border-top: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.08));
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  padding-top: 6px !important;
+}
+
+.cm-ambra-codeblock-end {
+  border-bottom: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.08));
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+  padding-bottom: 6px !important;
+}
+
+.cm-ambra-code-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.cm-ambra-code-lang {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--lg-muted, #6e675f);
+  cursor: pointer;
+}
+
+.cm-ambra-code-copy {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.12));
+  background: var(--lg-paper, #fcfbf8);
+  color: var(--lg-muted, #6e675f);
+  cursor: pointer;
+}
+
+.cm-ambra-code-copy:hover {
+  color: var(--lg-accent, #b86a1e);
+  border-color: var(--lg-accent-border, rgba(184, 106, 30, 0.4));
+}
+
+.ambra-reading-codeblock {
+  margin: 1em auto;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.09));
+  background: var(--lg-surface-subtle, rgba(28, 25, 23, 0.045));
+  overflow: hidden;
+}
+
+.ambra-reading-codeblock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.07));
+}
+
+.ambra-reading-codeblock pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Inline Image Preview Widget */
+.cm-ambra-image-widget {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.09));
+  background: var(--lg-surface-subtle, rgba(28, 25, 23, 0.03));
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.cm-ambra-image-widget img {
+  display: block;
+  max-width: min(100%, 640px);
+  max-height: 440px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.cm-ambra-image-widget figcaption {
+  font-size: 11.5px;
+  color: var(--lg-muted, #6e675f);
+  padding: 0 4px;
+}
+
+.cm-ambra-image-widget.is-broken::after {
+  content: "图片未能加载（点击编辑路径）";
+  font-size: 11.5px;
+  color: var(--lg-muted, #6e675f);
+  padding: 4px 6px;
+}
+
+/* Markdown Pipe Table Widget & Reading Table */
+.cm-ambra-table-widget {
+  margin: 10px 0;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.1));
+  background: var(--lg-paper, #fcfbf8);
+}
+
+.ambra-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.ambra-md-table th,
+.ambra-md-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.08));
+  border-right: 1px solid var(--lg-hairline, rgba(28, 25, 23, 0.06));
+}
+
+.ambra-md-table th:last-child,
+.ambra-md-table td:last-child {
+  border-right: none;
+}
+
+.ambra-md-table thead th {
+  background: var(--lg-surface-subtle, rgba(28, 25, 23, 0.045));
+  font-weight: 650;
+}
+
+.ambra-md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ambra-md-table tbody tr:hover td {
+  background: var(--lg-surface-hover, rgba(184, 106, 30, 0.05));
+}
+
+.ambra-reading-list {
+  margin: 0.6em auto;
+  padding-left: 1.5em;
+}
+
+.ambra-reading-list li {
+  margin: 4px 0;
+}
+
+/* Floating Selection Formatting Toolbar */
+.ambra-selection-toolbar {
+  position: absolute;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--lg-glass-elevated, rgba(255, 255, 255, 0.94));
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--lg-hairline-strong, rgba(28, 25, 23, 0.14));
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.ambra-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--lg-ink, #181614);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ambra-sel-btn:hover {
+  background: var(--lg-accent-soft, rgba(184, 106, 30, 0.14));
+  color: var(--lg-accent-ink, #78400c);
 }

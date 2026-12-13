@@ -413,4 +413,97 @@ describe("markdownFormatting & slashCommandExtension", () => {
     }
     expect(view.state.doc.toString()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+
+  it("toggles inline formatting off when re-applied and supports strikethrough/link/math", async () => {
+    const { applyMarkdownFormat } = await import("./markdownFormatting");
+    const view = mountEditor("Amber", [], 0);
+    view.dispatch({ selection: { anchor: 0, head: 5 } });
+
+    applyMarkdownFormat(view, "bold");
+    expect(view.state.doc.toString()).toBe("**Amber**");
+    // Re-applying bold unwraps instead of double-wrapping
+    applyMarkdownFormat(view, "bold");
+    expect(view.state.doc.toString()).toBe("Amber");
+
+    applyMarkdownFormat(view, "strikethrough");
+    expect(view.state.doc.toString()).toBe("~~Amber~~");
+    applyMarkdownFormat(view, "strikethrough");
+    expect(view.state.doc.toString()).toBe("Amber");
+
+    applyMarkdownFormat(view, "math");
+    expect(view.state.doc.toString()).toBe("$Amber$");
+    applyMarkdownFormat(view, "math");
+    applyMarkdownFormat(view, "link");
+    expect(view.state.doc.toString()).toBe("[Amber](https://)");
+  });
+
+  it("renders inline image preview widgets and pipe tables off-cursor in Live Preview", async () => {
+    const { createImagePreviewExtension, resolveVaultImageSrc } = await import(
+      "./imagePreviewExtension"
+    );
+    const { tablePreviewExtension } = await import("./tablePreviewExtension");
+
+    expect(resolveVaultImageSrc("https://cdn.example.com/a.png")).toBe(
+      "https://cdn.example.com/a.png",
+    );
+    expect(resolveVaultImageSrc("shot.png", null, "Notes/A.md")).toBe(
+      "Attachments/shot.png",
+    );
+
+    const doc = [
+      "![Chart](https://cdn.example.com/chart.png)",
+      "![[demo.png|320]]",
+      "| 模块 | 状态 |",
+      "| :--- | ---: |",
+      "| 编辑器 | **完成** |",
+      "Cursor bottom line",
+    ].join("\n");
+
+    const view = mountEditor(
+      doc,
+      [
+        markdown({ base: markdownLanguage }),
+        tablePreviewExtension,
+        createImagePreviewExtension({
+          getVaultRootPath: () => null,
+          getDocPath: () => "Notes/A.md",
+        }),
+      ],
+      doc.length,
+    );
+
+    const imgs = view.dom.querySelectorAll('[data-testid="cm-image-preview"] img');
+    expect(imgs.length).toBe(2);
+    expect(imgs[0].getAttribute("src")).toBe("https://cdn.example.com/chart.png");
+    expect(imgs[1].getAttribute("src")).toBe("Attachments/demo.png");
+
+    const tableWidget = view.dom.querySelector('[data-testid="cm-table-preview"] table');
+    expect(tableWidget).not.toBeNull();
+    expect(tableWidget?.textContent).toContain("编辑器");
+    expect(tableWidget?.textContent).toContain("完成");
+  });
+
+  it("handles smart Enter list continuation, list exit, and Tab/Shift-Tab indentation", async () => {
+    const { createSmartEditingExtensions } = await import(
+      "./smartEditingExtension"
+    );
+    const doc = "- [ ] First task";
+    const view = mountEditor(doc, createSmartEditingExtensions(), doc.length);
+
+    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    expect(view.state.doc.toString()).toBe("- [ ] First task\n- [ ] ");
+
+    // Pressing Enter again on empty task marker exits list cleanly
+    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+    expect(view.state.doc.toString()).toBe("- [ ] First task\n");
+
+    // Ordered list auto-increment + Tab indent / Shift-Tab outdent
+    const ordView = mountEditor("1. Step one", createSmartEditingExtensions(), 11);
+    fireEvent.keyDown(ordView.contentDOM, { key: "Enter" });
+    expect(ordView.state.doc.toString()).toBe("1. Step one\n2. ");
+    fireEvent.keyDown(ordView.contentDOM, { key: "Tab" });
+    expect(ordView.state.doc.toString()).toBe("1. Step one\n  2. ");
+    fireEvent.keyDown(ordView.contentDOM, { key: "Tab", shiftKey: true });
+    expect(ordView.state.doc.toString()).toBe("1. Step one\n2. ");
+  });
 });

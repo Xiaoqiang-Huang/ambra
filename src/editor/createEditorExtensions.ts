@@ -13,21 +13,34 @@ import {
   createImagePasteHandler,
   type SaveAttachmentFn,
 } from "./imagePasteHandler";
+import { createImagePreviewExtension } from "./imagePreviewExtension";
 import { livePreviewPlugin } from "./livePreviewPlugin";
 import {
   createWikilinkCompletionSource,
   createWikilinkExtension,
 } from "./wikilinkExtension";
 import { createSlashCommandCompletionSource } from "./slashCommandExtension";
+import { createSmartEditingExtensions } from "./smartEditingExtension";
+import { tablePreviewExtension } from "./tablePreviewExtension";
 import { taskCheckboxExtension } from "./taskCheckboxExtension";
 
 const ambraHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "700" },
   { tag: tags.strong, fontWeight: "680" },
   { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
   { tag: tags.monospace, fontFamily: "var(--lg-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)" },
   { tag: tags.link, color: "var(--lg-accent, #b86a1e)" },
   { tag: tags.meta, color: "var(--lg-muted, #6e675f)" },
+  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: "var(--cm-syn-keyword, #8b5cf6)", fontWeight: "550" },
+  { tag: [tags.string, tags.special(tags.string)], color: "var(--cm-syn-string, #15803d)" },
+  { tag: [tags.number, tags.integer, tags.float, tags.bool, tags.atom], color: "var(--cm-syn-number, #b45309)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: "var(--cm-syn-comment, #78716c)", fontStyle: "italic" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--cm-syn-fn, #2563eb)" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--cm-syn-type, #0d9488)" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--cm-syn-prop, #0369a1)" },
+  { tag: [tags.tagName], color: "var(--cm-syn-tag, #be123c)" },
+  { tag: [tags.operator, tags.punctuation], color: "var(--cm-syn-op, #57534e)" },
 ]);
 
 export function createAmbraTheme(theme: "light" | "dark"): Extension {
@@ -69,6 +82,8 @@ export interface CreateEditorExtensionsOptions {
   viewMode: Exclude<EditorViewMode, "reading">;
   theme: "light" | "dark";
   getAllNotePaths: () => string[];
+  getVaultRootPath?: () => string | null | undefined;
+  getDocPath?: () => string | undefined;
   onOpenWikilink?: (target: string) => void;
   getSaveAttachment?: () => SaveAttachmentFn | undefined;
   onSaveShortcut?: () => void;
@@ -79,7 +94,7 @@ export interface CreateEditorExtensionsOptions {
 export function createModeExtensions(
   options: Pick<
     CreateEditorExtensionsOptions,
-    "viewMode" | "getAllNotePaths" | "onOpenWikilink"
+    "viewMode" | "getAllNotePaths" | "getVaultRootPath" | "getDocPath" | "onOpenWikilink"
   >,
 ): Extension {
   const isLivePreview = options.viewMode === "live-preview";
@@ -92,6 +107,11 @@ export function createModeExtensions(
   if (isLivePreview) {
     return [
       livePreviewPlugin,
+      tablePreviewExtension,
+      createImagePreviewExtension({
+        getVaultRootPath: options.getVaultRootPath,
+        getDocPath: options.getDocPath,
+      }),
       frontmatterFoldExtension,
       taskCheckboxExtension,
       baseWikilink,
@@ -140,6 +160,7 @@ export function createEditorExtensions(
       ...searchKeymap,
       indentWithTab,
     ]),
+    ...createSmartEditingExtensions(),
     options.compartments
       ? options.compartments.mode.of(modeExt)
       : modeExt,

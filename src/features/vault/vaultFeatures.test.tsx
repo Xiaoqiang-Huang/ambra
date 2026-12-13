@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentDetail, VaultGraph } from "../../lib/types";
+import type { DocumentDetail, VaultGraph, VaultNode } from "../../lib/types";
 
 const mockInvoke = vi.fn();
 const mockListen = vi.fn();
@@ -206,6 +206,110 @@ describe("Vault M1 UI features", () => {
       expect(mockInvoke).toHaveBeenCalledWith("vault_open_or_create", {
         path: "D:/FallbackVault",
         createIfMissing: true,
+      });
+    });
+  });
+
+  it("FileTree creates folders, renames folders with backlinks, and supports drag-and-drop note moves", async () => {
+    const initialTree: VaultNode[] = [
+      {
+        name: "Notes",
+        path: "Notes",
+        isDir: true,
+        children: [{ name: "Draft.md", path: "Notes/Draft.md", isDir: false }],
+      },
+      {
+        name: "Archive",
+        path: "Archive",
+        isDir: true,
+        children: [],
+      },
+    ];
+    useVaultStore.setState({
+      vaultInfo: {
+        vaultId: "v_folder",
+        rootPath: "D:/FolderVault",
+        name: "FolderVault",
+        docCount: 1,
+      },
+      tree: initialTree,
+      allNotePaths: ["Notes/Draft.md"],
+    });
+
+    mockInvoke.mockImplementation(
+      async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === "vault_create_folder") return String(args?.path ?? "Projects");
+        if (cmd === "vault_rename_folder") {
+          return {
+            oldPath: String(args?.oldPath),
+            newPath: String(args?.newPath),
+            updatedFiles: [],
+            updatedLinkCount: 1,
+          };
+        }
+        if (cmd === "vault_rename_doc") {
+          return {
+            oldPath: String(args?.oldPath),
+            newPath: String(args?.newPath),
+            updatedFiles: [],
+            updatedLinkCount: 0,
+          };
+        }
+        if (cmd === "vault_get_tree") return initialTree;
+        return null;
+      },
+    );
+
+    render(<FileTree />);
+
+    // Create folder
+    fireEvent.click(screen.getByRole("button", { name: "新建文件夹" }));
+    fireEvent.change(screen.getByLabelText("新文件夹路径"), {
+      target: { value: "Projects/2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建文件夹" }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("vault_create_folder", {
+        path: "Projects/2026",
+      });
+    });
+
+    // Rename folder
+    fireEvent.click(screen.getByRole("button", { name: "重命名文件夹 Archive" }));
+    fireEvent.change(screen.getByLabelText("重命名新路径"), {
+      target: { value: "OldArchive" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确认重命名" }));
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("vault_rename_folder", {
+        oldPath: "Archive",
+        newPath: "OldArchive",
+        updateBacklinks: true,
+      });
+    });
+
+    // Drag Notes/Draft.md onto Archive folder
+    const draftRow = screen
+      .getByTitle("Notes/Draft.md")
+      .closest(".ambra-tree-row-wrap") as HTMLElement;
+    const archiveFolder = screen
+      .getByText("Archive")
+      .closest(".ambra-tree-folder") as HTMLElement;
+    const dt = {
+      setData: vi.fn(),
+      getData: vi.fn().mockReturnValue("Notes/Draft.md"),
+      effectAllowed: "move",
+    };
+    fireEvent.dragStart(draftRow, { dataTransfer: dt });
+    fireEvent.dragOver(archiveFolder, { dataTransfer: dt });
+    fireEvent.drop(archiveFolder, { dataTransfer: dt });
+    fireEvent.dragEnd(draftRow);
+
+    await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith("vault_rename_doc", {
+        oldPath: "Notes/Draft.md",
+        newPath: "Archive/Draft.md",
+        updateBacklinks: true,
       });
     });
   });

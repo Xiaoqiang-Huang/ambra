@@ -54,8 +54,20 @@ describe("MarkdownEditor component", () => {
           "#### H4",
           "##### H5",
           "###### H6",
-          "See [[Design|Design Doc]] and [[Ghost]] and `inline` and ==mark== and **bold** and *italic* and [ext](https://ambra.app).",
+          "See [[Design|Design Doc]] and [[Ghost]] and `inline` and ==mark== and ~~old~~ and $E=mc^2$ and **bold** and *italic* and [ext](https://ambra.app).",
+          "![Diagram](https://ambra.app/demo.png)",
           "- [ ] Pending item",
+          "- Bullet item",
+          "1. Numbered item",
+          "> [!TIP] 小提示",
+          "> 记得定期备份",
+          "| 列A | 列B |",
+          "| :--- | ---: |",
+          "| 数值 | **100** |",
+          "---",
+          "$$",
+          "a^2 + b^2 = c^2",
+          "$$",
           "> Quote block",
           "```ts",
           "const x = 1;",
@@ -75,6 +87,13 @@ describe("MarkdownEditor component", () => {
     expect(readingView.querySelector("h2")?.textContent).toBe("H2");
     expect(readingView.querySelector("strong")?.textContent).toBe("bold");
     expect(readingView.querySelector("em")?.textContent).toBe("italic");
+    expect(readingView.querySelector("del")?.textContent).toBe("old");
+    expect(readingView.querySelector("table")?.textContent).toContain("数值");
+    expect(readingView.querySelector("img")?.getAttribute("src")).toBe(
+      "https://ambra.app/demo.png",
+    );
+    expect(readingView.querySelector("hr")).not.toBeNull();
+    expect(readingView.textContent).toContain("小提示");
     expect(readingView.querySelector("a")?.getAttribute("href")).toBe(
       "https://ambra.app",
     );
