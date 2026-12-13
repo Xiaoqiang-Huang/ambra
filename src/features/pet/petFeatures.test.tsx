@@ -111,7 +111,7 @@ describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance e
 
     await waitFor(() => expect(handlers.has("pet:express")).toBe(true));
 
-    // 1. Head-pat & cheek-poke raise affinity; basketball pose follows the emotion
+    // 1. Head-pat & cheek-poke raise affinity; TieShan Kun 8x9 sprite-sheet row follows the emotion
     const initialAffinity = usePetStore.getState().affinity;
     fireEvent.click(screen.getByLabelText("摸头打气"));
     expect(usePetStore.getState().affinity).toBe(initialAffinity + 2);
@@ -119,6 +119,7 @@ describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance e
       "data-emotion",
       "happy",
     );
+    expect(screen.getByTestId("ambra-builtin-avatar")).toHaveAttribute("data-row", "4");
     expect(screen.getByTestId("mascot-basketball")).toHaveAttribute("data-anim", "is-spin");
 
     fireEvent.click(screen.getByTestId("pet-hit-body"));
@@ -127,6 +128,7 @@ describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance e
       "data-emotion",
       "shy",
     );
+    expect(screen.getByTestId("ambra-builtin-avatar")).toHaveAttribute("data-row", "3");
     expect(screen.getByTestId("mascot-basketball")).toHaveAttribute("data-anim", "is-hug");
 
     fireEvent.click(screen.getByTestId("pet-hit-head"));
