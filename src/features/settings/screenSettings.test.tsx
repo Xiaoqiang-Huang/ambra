@@ -530,6 +530,7 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
       if (cmd === "settings_get") return config;
       if (cmd === "screen_get_status") return status;
       if (cmd === "ai_has_secret") return false;
+      if (cmd === "privacy_get_audit_log") return [];
       if (cmd === "bridge_get_connection_info") {
         return {
           running: true,
@@ -559,8 +560,9 @@ describe("ScreenSenseConsole, ScreenConsentModal & PrivacyBlacklistEditor", () =
     expect(screen.queryByTestId("model-slots-panel")).not.toBeInTheDocument();
     expect(screen.getByTestId("screen-sense-console")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "隐私黑名单与桥接" }));
+    fireEvent.click(screen.getByRole("tab", { name: "隐私脱敏与桥接" }));
     expect(screen.queryByTestId("screen-sense-console")).not.toBeInTheDocument();
+    expect(screen.getByTestId("privacy-redaction-panel")).toBeInTheDocument();
     expect(screen.getByTestId("privacy-blacklist-editor")).toBeInTheDocument();
     expect(screen.getByTestId("browser-bridge-panel")).toBeInTheDocument();
 

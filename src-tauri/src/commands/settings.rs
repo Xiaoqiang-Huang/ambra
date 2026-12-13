@@ -1,7 +1,7 @@
 use ambra_core::dto::{
     AiTestConnectionReceipt, BridgeConnectionInfo, BridgeTokenReceipt, OllamaDetectReceipt,
 };
-use ambra_core::{AiSlotConfig, AmbraError, AppConfig};
+use ambra_core::{AiSlotConfig, AmbraError, AppConfig, MaskTextResult, RedactionAuditEntry};
 use tauri::State;
 
 use crate::secrets::slot_secret_account;
@@ -76,6 +76,28 @@ pub async fn bridge_regenerate_token(
     state: State<'_, AppState>,
 ) -> Result<BridgeTokenReceipt, AmbraError> {
     state.bridge_regenerate_token().await
+}
+
+#[tauri::command]
+pub async fn privacy_test_redaction(
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<MaskTextResult, AmbraError> {
+    let cfg = state.get_config().await;
+    Ok(state.privacy_shield.mask_text(&text, &cfg.privacy))
+}
+
+#[tauri::command]
+pub async fn privacy_get_audit_log(
+    state: State<'_, AppState>,
+) -> Result<Vec<RedactionAuditEntry>, AmbraError> {
+    Ok(state.privacy_shield.list_audit())
+}
+
+#[tauri::command]
+pub async fn privacy_clear_audit_log(state: State<'_, AppState>) -> Result<(), AmbraError> {
+    state.privacy_shield.clear_audit();
+    Ok(())
 }
 
 impl AppState {

@@ -4881,3 +4881,348 @@ body,
   font-size: 11px;
   color: var(--pet-muted, var(--lg-muted));
 }
+
+/* ---------- Cloud Privacy Shield & OCR Blackout Panel ---------- */
+
+.ambra-privacy-notice.is-positive {
+  border-color: rgba(16, 185, 129, 0.34);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.ambra-privacy-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ambra-privacy-toggle-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ambra-privacy-toggle-item.is-primary {
+  grid-column: 1 / -1;
+  border-color: rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.ambra-privacy-toggle-item input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--lg-accent);
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+.ambra-privacy-toggle-item strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.ambra-privacy-toggle-item p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+  line-height: 1.45;
+}
+
+.ambra-privacy-tester,
+.ambra-privacy-audit {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lg-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-privacy-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+  min-height: 74px;
+}
+
+.ambra-privacy-test-result {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ambra-privacy-test-result.is-blocked {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.07);
+}
+
+.ambra-privacy-result-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lg-muted);
+}
+
+.ambra-privacy-preview-code {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--lg-bg-elevated, rgba(15, 23, 42, 0.04));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+.ambra-privacy-hit-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-privacy-audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ambra-privacy-audit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--lg-surface-subtle);
+  font-size: 12px;
+}
+
+.ambra-privacy-audit-hints {
+  font-size: 11px;
+  color: var(--lg-muted);
+  margin-left: auto;
+}
+
+/* ---------- AskUserQuestion-Style Deep Life Interview ---------- */
+
+.ambra-interview-modal {
+  max-width: 720px;
+  width: min(94vw, 720px);
+}
+
+.ambra-interview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ambra-interview-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ambra-interview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambra-interview-counter {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lg-muted);
+}
+
+.ambra-interview-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--lg-hairline);
+  overflow: hidden;
+}
+
+.ambra-interview-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #8b5cf6, #ec4899);
+  transition: width 200ms ease;
+}
+
+.ambra-interview-nav-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-interview-pill {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  color: var(--lg-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 140ms ease;
+}
+
+.ambra-interview-pill.is-visited {
+  border-color: rgba(139, 92, 246, 0.4);
+  color: var(--lg-accent);
+}
+
+.ambra-interview-pill.is-current {
+  background: var(--lg-accent);
+  border-color: var(--lg-accent);
+  color: #ffffff;
+}
+
+.ambra-interview-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ambra-interview-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+.ambra-interview-prompt {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--lg-text);
+  line-height: 1.5;
+}
+
+.ambra-interview-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-interview-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ambra-interview-subgroup-label {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--lg-text);
+}
+
+.ambra-interview-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.ambra-interview-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--lg-hairline);
+  background: var(--lg-surface-subtle);
+  color: var(--lg-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.ambra-interview-option:hover {
+  border-color: var(--lg-accent);
+  background: var(--lg-surface-hover);
+}
+
+.ambra-interview-option.is-selected {
+  border-color: var(--lg-accent);
+  background: rgba(139, 92, 246, 0.11);
+  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.25);
+}
+
+.ambra-interview-option-index {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--lg-hairline);
+  color: var(--lg-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ambra-interview-option.is-selected .ambra-interview-option-index {
+  background: var(--lg-accent);
+  color: #ffffff;
+}
+
+.ambra-interview-option-text {
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ambra-interview-option-check {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lg-accent);
+  flex: 0 0 auto;
+}
+
+.ambra-interview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lg-hairline);
+}
+
+.ambra-interview-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--lg-muted);
+}
+
+.ambra-interview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -6,6 +6,7 @@ import { CompanionMemorySettingsPanel } from "./CompanionMemorySettingsPanel";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
 import { PetCharacterPanel } from "./PetCharacterPanel";
 import { PrivacyBlacklistEditor } from "./PrivacyBlacklistEditor";
+import { PrivacyRedactionPanel } from "./PrivacyRedactionPanel";
 import { ScreenSenseConsole } from "./ScreenSenseConsole";
 
 export type SettingsSectionFilter =
@@ -113,7 +114,7 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
           onClick={() => setSection("privacy-bridge")}
         >
           <Globe size={13} />
-          <span>隐私黑名单与桥接</span>
+          <span>隐私脱敏与桥接</span>
         </button>
       </div>
 
@@ -131,6 +132,7 @@ export const SettingsWorkbench: React.FC<SettingsWorkbenchProps> = ({
           {showScreenSense && <ScreenSenseConsole />}
           {showPrivacyBridge && (
             <>
+              <PrivacyRedactionPanel />
               <PrivacyBlacklistEditor />
               <BrowserBridgePanel />
             </>

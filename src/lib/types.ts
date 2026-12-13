@@ -88,6 +88,72 @@ export interface MemoryConfig {
   selfOverviewPath: string;
 }
 
+export interface PrivacyRedactionConfig {
+  enabled: boolean;
+  redactSecrets: boolean;
+  redactPersonal: boolean;
+  imageOcrBlackout: boolean;
+  shapePreserving: boolean;
+  blockPrivateKeys: boolean;
+  customWords: string[];
+  allowlist: string[];
+}
+
+export type RedactAction = "mask" | "block";
+
+export interface RedactionHitDto {
+  kind: string;
+  placeholder: string;
+  action: RedactAction;
+  hint: string;
+  charLen: number;
+}
+
+export interface MaskTextResult {
+  masked: string;
+  hits: RedactionHitDto[];
+  blocked: boolean;
+  blockReason?: string | null;
+}
+
+export interface RedactionAuditEntry {
+  timestamp: string;
+  slot: string;
+  provider: string;
+  maskedCount: number;
+  imageBlackoutBoxes: number;
+  blocked: boolean;
+  kinds: Record<string, number>;
+  hints: string[];
+}
+
+export interface LifeInterviewPayload {
+  nickname: string;
+  lifeStage: string;
+  selfIntro: string;
+  importantPeople: string[];
+  importantPeopleNote: string;
+  goals: string[];
+  goalDetail: string;
+  stressors: string[];
+  stressorDetail: string;
+  coreValues: string[];
+  personalPrinciple: string;
+  interests: string[];
+  dreamIdea: string;
+  supportStyle: string;
+  peakEnergy: string;
+  boundaries: string[];
+  boundaryNote: string;
+}
+
+export interface LifeInterviewReceipt {
+  savedMemories: number;
+  updatedCoreBlocks: number;
+  openLoopCreated: boolean;
+  savedIds: string[];
+}
+
 export interface AppConfig {
   vaultPath: string | null;
   recentVaults: string[];
@@ -98,6 +164,7 @@ export interface AppConfig {
   petCharacterId?: string | null;
   language: LanguageCode;
   onboardingCompleted: boolean;
+  lifeInterviewCompleted?: boolean;
   launchOnStartup: boolean;
   minimizeToTrayOnClose: boolean;
   globalCaptureShortcut: string;
@@ -107,6 +174,7 @@ export interface AppConfig {
   budgets: BudgetsConfig;
   browserBridge: BrowserBridgeConfig;
   memory: MemoryConfig;
+  privacy?: PrivacyRedactionConfig;
 }
 
 /* ---------- Customization Packs (Themes & Desktop-Pet Characters) ---------- */
