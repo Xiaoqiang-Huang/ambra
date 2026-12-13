@@ -281,7 +281,21 @@ describe("App 3-pane Luminous Glass shell", () => {
       "vault:index-updated",
       expect.any(Function),
     );
+    expect(mockListen).toHaveBeenCalledWith(
+      "companion:state-updated",
+      expect.any(Function),
+    );
+    expect(mockListen).toHaveBeenCalledWith(
+      "memory:candidates-updated",
+      expect.any(Function),
+    );
+    expect(mockListen).toHaveBeenCalledWith(
+      "pet:express",
+      expect.any(Function),
+    );
+    const registeredCount = mockListen.mock.calls.length;
+    expect(registeredCount).toBeGreaterThanOrEqual(3);
     unmount();
-    expect(unlisten).toHaveBeenCalledTimes(3);
+    expect(unlisten).toHaveBeenCalledTimes(registeredCount);
   });
 });

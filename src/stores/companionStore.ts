@@ -119,6 +119,9 @@ export interface CompanionStoreState {
 }
 
 let activeBubbleTimer: ReturnType<typeof setTimeout> | null = null;
+let activeSubRefCount = 0;
+let sharedSubUnlisteners: UnlistenFn[] = [];
+let sharedSubInitPromise: Promise<void> | null = null;
 
 function clearActiveBubbleTimer(): void {
   if (activeBubbleTimer !== null) {
@@ -333,6 +336,12 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
 
   reset: () => {
     clearActiveBubbleTimer();
+    for (const unlisten of sharedSubUnlisteners) {
+      unlisten();
+    }
+    sharedSubUnlisteners = [];
+    sharedSubInitPromise = null;
+    activeSubRefCount = 0;
     set({ ...INITIAL_STATE });
   },
 
@@ -675,6 +684,26 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
   },
 
   subscribeCompanionEvents: async () => {
+    activeSubRefCount += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      activeSubRefCount = Math.max(0, activeSubRefCount - 1);
+      if (activeSubRefCount === 0) {
+        for (const unlisten of sharedSubUnlisteners) {
+          unlisten();
+        }
+        sharedSubUnlisteners = [];
+        sharedSubInitPromise = null;
+      }
+    };
+
+    if (sharedSubInitPromise) {
+      await sharedSubInitPromise;
+      return release;
+    }
+
     const unlisteners: UnlistenFn[] = [];
     const register = async (promise: Promise<UnlistenFn>) => {
       try {
@@ -817,10 +846,16 @@ export const useCompanionStore = create<CompanionStoreState>((set, get) => ({
       ),
     ]);
 
-    return () => {
-      for (const unlisten of unlisteners) {
+    sharedSubUnlisteners = unlisteners;
+    sharedSubInitPromise = Promise.resolve();
+    if (activeSubRefCount === 0) {
+      for (const unlisten of sharedSubUnlisteners) {
         unlisten();
       }
-    };
+      sharedSubUnlisteners = [];
+      sharedSubInitPromise = null;
+    }
+
+    return release;
   },
 }));

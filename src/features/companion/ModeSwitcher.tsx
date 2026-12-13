@@ -1,5 +1,9 @@
 import React, { useState } from "react";
 import { Heart, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  companionGetRelationshipProfile,
+  companionSaveRelationshipProfile,
+} from "../../lib/ipc";
 import type { CompanionRelationMode, CompanionStateDto } from "../../lib/types";
 import { useCompanionStore } from "../../stores/companionStore";
 
@@ -52,6 +56,7 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
   const [intimateAck, setIntimateAck] = useState<boolean>(() =>
     typeof window !== "undefined" ? loadIntimateAck() : false,
   );
+  const [pendingIntimateConfirm, setPendingIntimateConfirm] = useState(false);
 
   const state = propState !== undefined ? propState : storeState;
   const activeMode: CompanionRelationMode = state?.relationMode ?? "twin";
@@ -63,12 +68,39 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
   const familiarity = Math.round(state?.familiarityScore ?? 10);
   const trust = Math.round(state?.trustScore ?? 10);
 
-  const handleSelect = (mode: CompanionRelationMode) => {
+  const commitSelect = (mode: CompanionRelationMode) => {
     if (onSelectMode) {
       void onSelectMode(mode);
       return;
     }
     void storeSetMode(mode);
+  };
+
+  const handleSelect = (mode: CompanionRelationMode) => {
+    if (mode === "intimate" && activeMode !== "intimate" && !intimateAck) {
+      setPendingIntimateConfirm(true);
+      return;
+    }
+    setPendingIntimateConfirm(false);
+    commitSelect(mode);
+  };
+
+  const handleConfirmIntimate = async () => {
+    saveIntimateAck();
+    setIntimateAck(true);
+    setPendingIntimateConfirm(false);
+    try {
+      const existing = await companionGetRelationshipProfile();
+      if (existing && !existing.intimateBoundaryAck) {
+        await companionSaveRelationshipProfile({
+          ...existing,
+          intimateBoundaryAck: true,
+        });
+      }
+    } catch {
+      // Safe fallback when running without backend profile persistence
+    }
+    commitSelect("intimate");
   };
 
   return (
@@ -124,7 +156,7 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
         </span>
       </div>
 
-      {activeMode === "intimate" && !intimateAck && (
+      {(pendingIntimateConfirm || (activeMode === "intimate" && !intimateAck)) && (
         <div
           className="ambra-intimate-boundary-notice"
           data-testid="intimate-boundary-notice"
@@ -134,16 +166,36 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
           <span>
             深度亲密模式仅面向成年用户，保持健康边界与现实连接；如遇情绪危机请优先联系亲友或心理援助热线 12356。
           </span>
-          <button
-            type="button"
-            className="ambra-inline-ack-btn"
-            onClick={() => {
-              saveIntimateAck();
-              setIntimateAck(true);
-            }}
-          >
-            已知晓
-          </button>
+          {pendingIntimateConfirm ? (
+            <>
+              <button
+                type="button"
+                className="ambra-inline-ack-btn"
+                data-testid="confirm-intimate-mode-btn"
+                onClick={() => void handleConfirmIntimate()}
+              >
+                确认并进入
+              </button>
+              <button
+                type="button"
+                className="ambra-inline-ack-btn"
+                onClick={() => setPendingIntimateConfirm(false)}
+              >
+                取消
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="ambra-inline-ack-btn"
+              onClick={() => {
+                saveIntimateAck();
+                setIntimateAck(true);
+              }}
+            >
+              已知晓
+            </button>
+          )}
         </div>
       )}
     </section>
