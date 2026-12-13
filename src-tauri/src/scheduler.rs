@@ -15,7 +15,7 @@ use ambra_core::{AmbraError, AppConfig};
 use ambra_db::DbHandle;
 use ambra_vault::VaultEngine;
 use ambra_vision::{OsScreenSource, OsWindowSource, ScreenSenseEngine, ScreenSource, WindowSource};
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, Timelike, Utc};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::RwLock;
@@ -87,7 +87,7 @@ pub async fn run_scheduler_cycle(
     let chat_key = load_slot_key(secret_store, "chat");
     let embedding_key = load_slot_key(secret_store, "embedding");
 
-    let pulse = ProactivePulseEngine::tick(
+    let pulse = match ProactivePulseEngine::tick(
         db,
         companion.as_ref(),
         &config,
@@ -95,7 +95,14 @@ pub async fn run_scheduler_cycle(
         background_key.as_deref(),
         chat_key.as_deref(),
     )
-    .await?;
+    .await
+    {
+        Ok(decision) => decision,
+        Err(err) => {
+            eprintln!("[Ambra] Proactive pulse error (continuing scheduler cycle): {err}");
+            PulseDecision::BelowThreshold { score: 0.0 }
+        }
+    };
 
     if let PulseDecision::Dispatched {
         ref reason,
@@ -129,7 +136,7 @@ pub async fn run_scheduler_cycle(
         }
     }
 
-    let idle_consolidation = IdleConsolidationEngine::run_if_due(
+    let idle_consolidation = match IdleConsolidationEngine::run_if_due(
         db,
         &config,
         ai_client,
@@ -137,9 +144,20 @@ pub async fn run_scheduler_cycle(
         chat_key.as_deref(),
         embedding_key.as_deref(),
     )
-    .await?;
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("[Ambra] Idle consolidation error (continuing scheduler cycle): {err}");
+            IdleConsolidationOutcome {
+                ran: false,
+                candidates_created: 0,
+                reason: format!("error: {err}"),
+            }
+        }
+    };
 
-    let rumination = NightRuminationEngine::run_if_due(
+    let rumination = match NightRuminationEngine::run_if_due(
         db,
         &config,
         ai_client,
@@ -148,7 +166,19 @@ pub async fn run_scheduler_cycle(
         embedding_key.as_deref(),
         false,
     )
-    .await?;
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("[Ambra] Night rumination error (continuing scheduler cycle): {err}");
+            RuminationOutcome {
+                ran: false,
+                candidates_created: 0,
+                digest_updated: false,
+                reason: format!("error: {err}"),
+            }
+        }
+    };
 
     if idle_consolidation.candidates_created + rumination.candidates_created > 0 {
         if let Some(handle) = app_handle {
@@ -177,6 +207,67 @@ pub async fn run_scheduler_cycle(
             .is_ok()
             {
                 overview_exported = true;
+            }
+        }
+    }
+
+    // Automatic evening screen-diary draft generation (after 21:30 when Screen Sense is enabled
+    // and today has activity blocks, writing once into Inbox/ScreenDraft-{date}.md if missing).
+    if config.screen_sense.enabled {
+        let now_local = Local::now();
+        let after_evening_cutoff =
+            now_local.hour() > 21 || (now_local.hour() == 21 && now_local.minute() >= 30);
+        if after_evening_cutoff {
+            if let Some(v) = vault {
+                let today_str = now_local.format("%Y-%m-%d").to_string();
+                let last_draft_date = db
+                    .get_meta("last_auto_diary_draft_date")
+                    .await
+                    .ok()
+                    .flatten();
+                if last_draft_date.as_deref() != Some(today_str.as_str()) {
+                    if let Ok(blocks) = db.screen().list_by_date(today_str.clone()).await {
+                        if !blocks.is_empty() {
+                            let target_rel = format!("Inbox/ScreenDraft-{today_str}.md");
+                            if v.read_raw(&target_rel).is_err() {
+                                let slot_ctx = if config.ai_slots.background.enabled {
+                                    Some((
+                                        &config.ai_slots.background,
+                                        ambra_ai::AiSlotKind::Background,
+                                        background_key.as_deref(),
+                                    ))
+                                } else if config.ai_slots.chat.enabled {
+                                    Some((
+                                        &config.ai_slots.chat,
+                                        ambra_ai::AiSlotKind::Chat,
+                                        chat_key.as_deref(),
+                                    ))
+                                } else {
+                                    None
+                                };
+                                if let Ok(draft) = ambra_vision::generate_evening_diary_draft(
+                                    &today_str,
+                                    &db.screen(),
+                                    &db.vault(),
+                                    v.root(),
+                                    ai_client,
+                                    slot_ctx,
+                                    config.language,
+                                )
+                                .await
+                                {
+                                    if v.write_atomic(&target_rel, &draft.markdown).is_ok() {
+                                        let _ = db
+                                            .set_meta("last_auto_diary_draft_date", &today_str)
+                                            .await;
+                                    }
+                                }
+                            } else {
+                                let _ = db.set_meta("last_auto_diary_draft_date", &today_str).await;
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -147,18 +147,17 @@ impl BatchAnalyzer {
 
         if slot_is_usable(vision_slot) && budget_guard.can_execute_slot(AiSlotKind::Vision).is_ok()
         {
-            match db
+            let usage = db
                 .budget()
-                .try_consume(
+                .get_usage(
                     input.date.clone(),
                     BudgetBucket::ScreenVlm,
                     config.daily_vlm_budget,
-                    0,
-                    0,
                 )
-                .await
-            {
-                Ok(_) => {
+                .await;
+
+            match usage {
+                Ok(status) if status.calls_used < config.daily_vlm_budget => {
                     let img_b64 =
                         base64::engine::general_purpose::STANDARD.encode(&composed.jpeg_bytes);
                     let prompt = build_vlm_prompt(&input, &allowed_docs);
@@ -183,11 +182,13 @@ impl BatchAnalyzer {
                     {
                         Ok(resp) => {
                             budget_guard.record_success(AiSlotKind::Vision);
+                            // Consume daily budget only after VLM succeeds (failed/OCR-blocked calls never burn quota).
                             let _ = db
                                 .budget()
-                                .record_tokens(
+                                .try_consume(
                                     input.date.clone(),
                                     BudgetBucket::ScreenVlm,
+                                    config.daily_vlm_budget,
                                     u64::from(resp.tokens_in),
                                     u64::from(resp.tokens_out),
                                 )
@@ -200,7 +201,7 @@ impl BatchAnalyzer {
                         }
                     }
                 }
-                Err(AmbraError::BudgetExceeded(_)) => {}
+                Ok(_) => {}
                 Err(err) => {
                     let _ = cache.commit_batch_cleanup(
                         ScreenStorageMode::BurnAfterAnalysis,

@@ -380,6 +380,10 @@ export function screenPause(minutes?: number): Promise<ScreenSenseStatusDto> {
   });
 }
 
+export function screenResume(): Promise<ScreenSenseStatusDto> {
+  return invoke<ScreenSenseStatusDto>("screen_resume");
+}
+
 export function screenGetTimeline(
   date: string,
 ): Promise<ScreenActivityBlockDto[]> {
@@ -609,6 +613,7 @@ export const ipc = {
     enableWithConsent: screenEnableWithConsent,
     disable: screenDisable,
     pause: screenPause,
+    resume: screenResume,
     getTimeline: screenGetTimeline,
     deleteBlock: screenDeleteBlock,
     purgeToday: screenPurgeToday,

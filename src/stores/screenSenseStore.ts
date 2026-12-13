@@ -12,6 +12,7 @@ import {
   screenGetTimeline,
   screenPause,
   screenPurgeToday,
+  screenResume,
   vaultWriteDoc,
 } from "../lib/ipc";
 import type {
@@ -90,6 +91,7 @@ export interface ScreenSenseState {
   confirmConsent: (version?: number) => Promise<ScreenSenseStatusDto | null>;
   disableScreenSense: () => Promise<ScreenSenseStatusDto | null>;
   pauseScreenSense: (minutes?: number) => Promise<ScreenSenseStatusDto | null>;
+  resumeScreenSense: () => Promise<ScreenSenseStatusDto | null>;
   loadTimeline: (date?: string) => Promise<ScreenActivityBlockDto[]>;
   deleteBlock: (id: string) => Promise<boolean>;
   purgeToday: () => Promise<boolean>;
@@ -218,6 +220,22 @@ export const useScreenSenseStore = create<ScreenSenseState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const nextStatus = await screenPause(minutes);
+      set({ loading: false });
+      if (isScreenSenseStatusDto(nextStatus)) {
+        set({ status: nextStatus });
+        return nextStatus;
+      }
+      return get().status;
+    } catch (err) {
+      set({ error: formatAmbraError(err).message, loading: false });
+      return null;
+    }
+  },
+
+  resumeScreenSense: async () => {
+    set({ loading: true, error: null });
+    try {
+      const nextStatus = await screenResume();
       set({ loading: false });
       if (isScreenSenseStatusDto(nextStatus)) {
         set({ status: nextStatus });
