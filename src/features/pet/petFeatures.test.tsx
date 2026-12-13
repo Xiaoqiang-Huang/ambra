@@ -302,4 +302,93 @@ describe("Desktop Pet (built-in mascot + custom characters + l2d) & appearance e
     });
     expect(screen.getByTestId("spritesheet-pet")).toBeInTheDocument();
   });
+
+  it("syncs companion mood to pet emotion and renders standalone mini-chat replies", async () => {
+    const handlers = new Map<string, Array<(ev: { payload: unknown }) => void>>();
+    mockListen.mockImplementation(
+      async (eventName: string, cb: (ev: { payload: unknown }) => void) => {
+        const list = handlers.get(eventName) ?? [];
+        list.push(cb);
+        handlers.set(eventName, list);
+        return () => {};
+      },
+    );
+    mockInvoke.mockResolvedValue(null);
+
+    usePetStore.getState().setMinimized(false);
+    render(<DesktopPetWidget theme="light" standalone />);
+
+    await waitFor(() => {
+      expect(handlers.has("companion:state-updated")).toBe(true);
+      expect(handlers.has("chat:turn-complete")).toBe(true);
+    });
+
+    const emit = (name: string, payload: unknown) => {
+      for (const cb of handlers.get(name) ?? []) {
+        cb({ payload });
+      }
+    };
+
+    act(() => {
+      emit("companion:state-updated", {
+        relationMode: "companion",
+        moodValence: 0.6,
+        moodArousal: 0.4,
+      });
+    });
+    expect(usePetStore.getState().emotion).toBe("happy");
+
+    act(() => {
+      emit("companion:state-updated", {
+        relationMode: "intimate",
+        moodValence: 0.3,
+        moodArousal: 0.4,
+      });
+    });
+    expect(usePetStore.getState().emotion).toBe("shy");
+
+    act(() => {
+      emit("companion:state-updated", {
+        relationMode: "twin",
+        moodValence: -0.5,
+        moodArousal: 0.2,
+      });
+    });
+    expect(usePetStore.getState().emotion).toBe("sleepy");
+
+    act(() => {
+      emit("companion:state-updated", {
+        relationMode: "twin",
+        moodValence: 0.1,
+        moodArousal: 0.75,
+      });
+    });
+    expect(usePetStore.getState().emotion).toBe("focus");
+
+    act(() => {
+      emit("companion:state-updated", {
+        relationMode: "twin",
+        moodValence: 0.0,
+        moodArousal: 0.3,
+      });
+    });
+    expect(usePetStore.getState().emotion).toBe("idle");
+
+    act(() => {
+      emit("chat:turn-complete", {
+        turnId: "turn_pet_1",
+        bubbles: [
+          "这是一条在独立桌宠窗口中直接回显的超长回复，用来验证当主窗口最小化或关闭陪伴舱时桌宠依然能正常展示并合理截断显示给用户看的内容，确保超过七十二个字符之后自动添加省略号提示。",
+        ],
+        moodValence: 0.55,
+        moodArousal: 0.45,
+      });
+    });
+    expect(screen.getByTestId("desktop-pet-bubble").textContent).toContain(
+      "这是一条在独立桌宠窗口中直接回显的超长回复",
+    );
+    expect(screen.getByTestId("desktop-pet-bubble").textContent?.endsWith("…")).toBe(
+      true,
+    );
+  });
 });

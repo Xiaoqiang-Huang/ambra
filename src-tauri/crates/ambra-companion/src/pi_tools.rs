@@ -418,7 +418,31 @@ impl PiTool for VaultWriteNoteTool {
             extract_string_arg(&args, "mode").is_some_and(|m| m.eq_ignore_ascii_case("overwrite"));
 
         let next_md = if overwrite {
-            content
+            // Prevent accidental destructive overwrite of existing user notes outside Inbox/ and Ambra/.
+            let safe_overwrite_zone =
+                rel_path.starts_with("Inbox/") || rel_path.starts_with("Ambra/");
+            match vault.read_raw(&rel_path) {
+                Ok((existing, mtime)) if !existing.trim().is_empty() && !safe_overwrite_zone => {
+                    let check = parse_document(&rel_path, &existing, mtime, &[]);
+                    if check.ai_excluded {
+                        return Ok(PiToolResult::error(
+                            "Cannot modify a private (ai_excluded) note.",
+                        ));
+                    }
+                    // Safely append instead of silently wiping an existing user note.
+                    format!("{}\n\n{}\n", existing.trim_end(), content.trim())
+                }
+                Ok((existing, mtime)) => {
+                    let check = parse_document(&rel_path, &existing, mtime, &[]);
+                    if check.ai_excluded {
+                        return Ok(PiToolResult::error(
+                            "Cannot modify a private (ai_excluded) note.",
+                        ));
+                    }
+                    content
+                }
+                Err(_) => content,
+            }
         } else {
             match vault.read_raw(&rel_path) {
                 Ok((existing, mtime)) => {

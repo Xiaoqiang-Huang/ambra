@@ -438,12 +438,38 @@ describe("Companion M3 UI components", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
     mockListen.mockReset();
+    window.localStorage.removeItem("ambra.intimate.boundaryAck");
     useCompanionStore.getState().reset();
     useEditorStore.getState().reset();
   });
 
   it("ModeSwitcher switches twin / companion / intimate and renders mood aura badge", async () => {
-    mockInvoke.mockResolvedValue(makeState({ relationMode: "intimate" }));
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "companion_set_mode") {
+        const mode = (args?.relationMode as "twin" | "companion" | "intimate") ?? "twin";
+        return makeState({ relationMode: mode });
+      }
+      if (cmd === "companion_get_relationship_profile") {
+        return {
+          userNickname: "",
+          companionName: "Ambra",
+          sharedInsideJokes: "",
+          anniversaries: "",
+          intimateBoundaryAck: false,
+        };
+      }
+      if (cmd === "companion_save_relationship_profile") {
+        const profile = args?.profile as Record<string, unknown> | undefined;
+        return {
+          userNickname: "",
+          companionName: "Ambra",
+          sharedInsideJokes: "",
+          anniversaries: "",
+          intimateBoundaryAck: Boolean(profile?.intimateBoundaryAck),
+        };
+      }
+      return null;
+    });
     useCompanionStore.setState({
       companionState: makeState({
         relationMode: "twin",
@@ -471,8 +497,17 @@ describe("Companion M3 UI components", () => {
       });
     });
 
+    // Switching to intimate mode first requires confirming the healthy-boundary notice
     fireEvent.click(screen.getByTestId("relation-mode-intimate"));
+    expect(screen.getByTestId("intimate-boundary-notice")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("confirm-intimate-mode-btn"));
     await waitFor(() => {
+      expect(mockInvoke).toHaveBeenCalledWith(
+        "companion_save_relationship_profile",
+        {
+          profile: expect.objectContaining({ intimateBoundaryAck: true }),
+        },
+      );
       expect(mockInvoke).toHaveBeenCalledWith("companion_set_mode", {
         relationMode: "intimate",
       });

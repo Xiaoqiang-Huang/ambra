@@ -34,6 +34,7 @@ import {
 } from "./features/vault";
 import type { ScreenSenseStatusDto } from "./lib/types";
 import { listenAmbraEvent, settingsGet } from "./lib/ipc";
+import { useCompanionStore } from "./stores/companionStore";
 import { useMemoryStore } from "./stores/memoryStore";
 import { usePetStore } from "./stores/petStore";
 import { useScreenSenseStore } from "./stores/screenSenseStore";
@@ -266,6 +267,7 @@ export function App({
     let unlisten: (() => void) | undefined;
     let unlistenScreen: (() => void) | undefined;
     let unlistenCandidates: (() => void) | undefined;
+    let unlistenCompanion: (() => void) | undefined;
 
     const bootstrap = async () => {
       const cfg = await useSettingsStore.getState().loadSettings();
@@ -304,10 +306,8 @@ export function App({
       }
 
       if (!cancelled && cfg?.vaultPath) {
-        const pending = await useMemoryStore
-          .getState()
-          .loadCandidates("pending");
-        if (!cancelled && (loadedScreenStatus || pending.length > 0)) {
+        await useMemoryStore.getState().loadCandidates("pending");
+        if (!cancelled) {
           const stopCandidates = await useMemoryStore
             .getState()
             .subscribeCandidateEvents();
@@ -315,6 +315,17 @@ export function App({
             stopCandidates();
           } else {
             unlistenCandidates = stopCandidates;
+          }
+        }
+        // Keep companion turn/proactive/state subscriptions alive even when ChatCabin is collapsed
+        if (!cancelled) {
+          const stopCompanion = await useCompanionStore
+            .getState()
+            .subscribeCompanionEvents();
+          if (cancelled) {
+            stopCompanion();
+          } else {
+            unlistenCompanion = stopCompanion;
           }
         }
       }
@@ -327,6 +338,7 @@ export function App({
       unlisten?.();
       unlistenScreen?.();
       unlistenCandidates?.();
+      unlistenCompanion?.();
     };
   }, [autoBootstrap, initialOnboardingCompleted, route]);
 
@@ -434,7 +446,11 @@ export function App({
   if (route === "desktop-pet") {
     return (
       <div className="ambra-desktop-pet-route" data-theme={theme}>
-        <DesktopPetWidget theme={theme} standalone />
+        <DesktopPetWidget
+          theme={theme}
+          standalone
+          autoSubscribe={autoBootstrap}
+        />
       </div>
     );
   }
@@ -848,7 +864,7 @@ export function App({
 
       <DesktopPetWidget
         theme={theme}
-        autoSubscribe={Boolean(storeScreenStatus) || pendingCandidateCount > 0}
+        autoSubscribe={autoBootstrap}
         onNavigateTab={(tab) => setActiveTab(tab)}
         onExpandCompanionCabin={() => setCabinMode("expanded")}
       />

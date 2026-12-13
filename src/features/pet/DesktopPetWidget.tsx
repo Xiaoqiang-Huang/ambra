@@ -87,6 +87,18 @@ function normalizePetMotion(raw: string): PetMotion {
   return "sparkle";
 }
 
+function mapMoodToPetEmotion(
+  valence: number,
+  arousal: number,
+  relationMode?: string,
+): PetEmotion {
+  if (valence >= 0.45) return "happy";
+  if (relationMode === "intimate" && valence >= 0.25) return "shy";
+  if (valence <= -0.3) return arousal < 0.35 ? "sleepy" : "shy";
+  if (arousal >= 0.65) return "focus";
+  return "idle";
+}
+
 export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
   theme = "light",
   standalone = false,
@@ -163,7 +175,9 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
     return () => window.clearInterval(timer);
   }, [focusRunning, tickFocus]);
 
-  // Live linkage with Pi Agent tools, pet_express, L2 memory candidates, and proactive nudges
+  const pendingMiniTurnRef = useRef<string | null>(null);
+
+  // Live linkage with Pi Agent tools, pet_express, companion mood/replies, and proactive nudges
   useEffect(() => {
     if (!autoSubscribe) return undefined;
     const unlisteners: Array<() => void> = [];
@@ -180,6 +194,11 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         // Safe no-op outside Tauri runtime
       }
     };
+
+    if (standalone) {
+      void useCompanionStore.getState().loadInitial().catch(() => undefined);
+      void register(useCompanionStore.getState().subscribeCompanionEvents());
+    }
 
     void Promise.all([
       register(
@@ -217,6 +236,39 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         }),
       ),
       register(
+        listenAmbraEvent("companion:state-updated", (ev) => {
+          if (!ev || typeof ev.moodValence !== "number") return;
+          const mapped = mapMoodToPetEmotion(
+            ev.moodValence,
+            ev.moodArousal ?? 0.3,
+            ev.relationMode,
+          );
+          usePetStore.setState({ emotion: mapped });
+        }),
+      ),
+      register(
+        listenAmbraEvent("chat:turn-complete", (ev) => {
+          if (!ev) return;
+          const isMiniReply =
+            standalone ||
+            (pendingMiniTurnRef.current !== null &&
+              pendingMiniTurnRef.current === ev.turnId);
+          if (pendingMiniTurnRef.current === ev.turnId) {
+            pendingMiniTurnRef.current = null;
+          }
+          const preview = ev.bubbles?.[0]?.trim();
+          if (isMiniReply && preview) {
+            const clipped =
+              preview.length > 72 ? `${preview.slice(0, 70)}…` : preview;
+            const emotion = mapMoodToPetEmotion(
+              ev.moodValence ?? 0.35,
+              ev.moodArousal ?? 0.4,
+            );
+            say(clipped, emotion === "idle" ? "happy" : emotion, "nod");
+          }
+        }),
+      ),
+      register(
         listenAmbraEvent("companion:proactive-message", (ev) => {
           const preview = ev?.message?.bubbles?.[0];
           if (preview) {
@@ -230,7 +282,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
       active = false;
       for (const fn of unlisteners) fn();
     };
-  }, [addAffinity, autoSubscribe, say]);
+  }, [addAffinity, autoSubscribe, say, standalone]);
 
   if (!standalone && !visible) {
     return null;
@@ -312,6 +364,7 @@ export const DesktopPetWidget: React.FC<DesktopPetWidgetProps> = ({
         .getState()
         .sendMessage(text, "auto", activeDocPath ?? undefined);
       if (turnId) {
+        pendingMiniTurnRef.current = turnId;
         addAffinity(2);
       }
     }

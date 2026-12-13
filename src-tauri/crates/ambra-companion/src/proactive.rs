@@ -269,6 +269,12 @@ impl ProactivePulseEngine {
             reasons.push("deep_focus_wrap_up");
         }
 
+        // Anniversary date check from relationship_profile core block (MM-DD / M月D日).
+        if has_anniversary_match_today(db, today_local).await {
+            score += 0.65;
+            reasons.push("anniversary_today");
+        }
+
         let capped_score = score.min(1.0);
         if capped_score < PROACTIVE_TRIGGER_THRESHOLD {
             if mood_changed {
@@ -737,6 +743,47 @@ pub fn shared_companion_runtime(
     screen_reader: Arc<dyn ambra_core::ScreenStateReader>,
 ) -> Arc<CompanionRuntime> {
     Arc::new(CompanionRuntime::new(screen_reader))
+}
+
+async fn has_anniversary_match_today(db: &DbHandle, today_local: &str) -> bool {
+    let Ok(today) = chrono::NaiveDate::parse_from_str(today_local, "%Y-%m-%d") else {
+        return false;
+    };
+    let blocks = match db.memory().get_core_blocks().await {
+        Ok(b) => b,
+        Err(_) => return false,
+    };
+    let Some(raw) = blocks
+        .into_iter()
+        .find(|b| b.slot == "relationship_profile")
+        .map(|b| b.content)
+    else {
+        return false;
+    };
+    let anniv = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| {
+            v.get("anniversaries")
+                .and_then(|a| a.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    if anniv.trim().is_empty() {
+        return false;
+    }
+    let m = today.format("%m").to_string();
+    let d = today.format("%d").to_string();
+    let m_int = m.trim_start_matches('0');
+    let d_int = d.trim_start_matches('0');
+    let patterns = [
+        format!("{m}-{d}"),
+        format!("{m}/{d}"),
+        format!("{m_int}-{d_int}"),
+        format!("{m_int}/{d_int}"),
+        format!("{m_int}月{d_int}日"),
+        format!("{m}月{d}日"),
+    ];
+    patterns.iter().any(|p| anniv.contains(p))
 }
 
 #[cfg(test)]
