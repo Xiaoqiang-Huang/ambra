@@ -285,3 +285,6 @@ sequenceDiagram
 - **ADR-004：屏幕分析默认采用 15 分钟 2×2 拼图 + 阅后即焚** — 在“真正看懂用户工作上下文”、“硬盘不爆盘”、“API 费用可承受”三者之间取得最佳帕累托平衡。
 - **ADR-005：坚持 Markdown Vault 为文档事实源、SQLite 为认知记忆事实源** — 满足“像 Obsidian 一样自由管理本地文档”与“像大脑一样用向量库沉淀演化记忆”的双重诉求。
 - **ADR-006：后端全量 Rust 托管后台任务** — 确保关闭主窗口进入托盘后，文件监听、屏幕批处理、记忆反刍与主动心跳 100% 持续运转。
+- **ADR-007：Rust 原生 Pi 风格 Agent Loop（`ambra-pi-agent`）** — 在纯 Rust 内移植 Pi 的 `agentLoop`、`steer`/`followUp` 队列、`beforeToolCall`/`transformContext` 钩子与 7 个原生工具，实现零 Node.js 子进程依赖的一键 `.exe` 分发（保留 `rpc_bridge.rs` 供外部 `pi` CLI 扩展）。
+- **ADR-008：默认开启的云端隐私脱敏（`PrivacyShield`）与本地 WinRT OCR Fail-Closed 涂黑** — 针对非本机回环地址的所有云端模型（含远程 Ollama）默认执行双向 HMAC-SHA256 确定性占位符脱敏与流式 SSE 还原；云端视觉图片先经 Windows 原生 OCR 涂黑敏感文字像素，OCR 不可用时 fail-closed 阻断并降级纯文本摘要，避免原图明文外泄。
+- **ADR-009：三层落地记忆与首次启动人生深访** — 当前已完整落地 `L0 Core Memory Blocks`（按边界置顶 + 预算裁剪）、`L2 Candidate Pool`（含墓碑防诈尸）与 `L3 5D Vector Store`（含双时间轴演化链与 ACT-R 召回），并通过首次启动 `AskUserQuestion` 风格人生深访冷启动五维记忆基线。
