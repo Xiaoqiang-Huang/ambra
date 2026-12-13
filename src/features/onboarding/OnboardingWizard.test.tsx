@@ -136,7 +136,10 @@ describe("OnboardingWizard", () => {
       expect(screen.getByTestId("onboarding-step-3")).toBeInTheDocument();
     });
 
-    // Step 3: Companion mode + explicit Screen Sense OFF notice
+    // Step 3: Companion mode + explicit Cloud Redaction ON & Screen Sense OFF notices
+    expect(screen.getByTestId("cloud-redaction-default-notice")).toHaveTextContent(
+      "云端隐私防护默认开启（ON）",
+    );
     expect(screen.getByTestId("screen-sense-default-notice")).toHaveTextContent(
       "桌面屏幕感知默认关闭（OFF）",
     );
@@ -191,5 +194,120 @@ describe("OnboardingWizard", () => {
     fireEvent.click(screen.getByText("暂不配置（仅本地笔记）"));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
     expect(screen.getByTestId("onboarding-step-3")).toBeInTheDocument();
+  });
+
+  it("completes Step 4 interactive AskUserQuestion-style life interview and persists all collected answers", async () => {
+    let savedPayload: Record<string, unknown> | null = null;
+    mockInvoke.mockImplementation(
+      async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === "vault_open_or_create") {
+          return {
+            vaultId: "v3",
+            rootPath: "AmbraVault",
+            name: "AmbraVault",
+            docCount: 1,
+          };
+        }
+        if (cmd === "vault_get_tree") return [];
+        if (cmd === "onboarding_save_life_interview") {
+          savedPayload = (args?.payload as Record<string, unknown>) ?? null;
+          return {
+            savedMemories: 8,
+            updatedCoreBlocks: 3,
+            openLoopCreated: true,
+            savedIds: ["pmem_1", "pmem_2"],
+          };
+        }
+        if (cmd === "memory_list") return [];
+        if (cmd === "memory_get_mental_model") {
+          return { blocks: [], markdown: "", updatedAt: "2026-12-13T00:00:00Z" };
+        }
+        if (cmd === "settings_get" || cmd === "settings_update") {
+          return makeConfig({
+            onboardingCompleted: true,
+            lifeInterviewCompleted: true,
+          });
+        }
+        return null;
+      },
+    );
+
+    const onComplete = vi.fn();
+    render(<OnboardingWizard onComplete={onComplete} />);
+
+    // Step 1 -> Step 2 (skip) -> Step 3 -> Step 4 (Life Interview)
+    fireEvent.click(screen.getByRole("button", { name: "打开并继续" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-2")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("暂不配置（仅本地笔记）"));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-3")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /开始人生初遇深访/ }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-4")).toBeInTheDocument();
+      expect(screen.getByTestId("life-interview-panel")).toBeInTheDocument();
+    });
+
+    // Q1: Nickname + life stage + self intro
+    fireEvent.change(screen.getByLabelText("希望琥珀怎么称呼你"), {
+      target: { value: "小强" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: /独立开发/ }));
+    fireEvent.change(screen.getByLabelText("一句话介绍现在的自己"), {
+      target: { value: "热爱开源软件的开发者" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q2: Important people (multi-select)
+    fireEvent.click(screen.getByRole("checkbox", { name: /父母与家人/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /能说真话的挚友/ }));
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q3: Goals + detail
+    fireEvent.click(screen.getByRole("checkbox", { name: /做出自己的代表作品/ }));
+    fireEvent.change(screen.getByLabelText("具体目标说明"), {
+      target: { value: "把琥珀打磨到 1.0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q4: Stressors
+    fireEvent.click(screen.getByRole("checkbox", { name: /时间碎片化/ }));
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q5: Core values
+    fireEvent.click(screen.getByRole("checkbox", { name: /真诚不装/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /长期主义与复利/ }));
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q6: Interests
+    fireEvent.click(screen.getByRole("checkbox", { name: /AI 与前沿科技折腾/ }));
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q7: Support style + peak energy
+    fireEvent.click(screen.getByRole("radio", { name: /先安静听我说完/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /夜猫灵感型/ }));
+    fireEvent.click(screen.getByRole("button", { name: "下一题" }));
+
+    // Q8: Boundaries + submit
+    fireEvent.click(screen.getByRole("checkbox", { name: /不要居高临下地说教/ }));
+    fireEvent.click(screen.getByRole("button", { name: "保存并写入五维记忆" }));
+
+    await waitFor(() => {
+      expect(savedPayload).not.toBeNull();
+    });
+    const captured = savedPayload as unknown as Record<string, unknown>;
+    expect(captured.nickname).toBe("小强");
+    expect(String(captured.lifeStage ?? "")).toContain("独立开发");
+    expect(captured.goals).toContain("做出自己的代表作品 / 开源项目");
+    expect(captured.boundaries).toContain("不要居高临下地说教或贴标签");
+    await waitFor(() => {
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    });
   });
 });

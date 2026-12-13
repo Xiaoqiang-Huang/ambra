@@ -72,6 +72,7 @@ async function installTauriMock(page: Page, options: MockSetupOptions = {}) {
       petCharacterId: null as string | null,
       language: "zh-CN",
       onboardingCompleted: opts.onboardingCompleted ?? true,
+      lifeInterviewCompleted: false,
       launchOnStartup: false,
       minimizeToTrayOnClose: true,
       globalCaptureShortcut: "Ctrl+Shift+Space",
@@ -133,6 +134,16 @@ async function installTauriMock(page: Page, options: MockSetupOptions = {}) {
       memory: {
         selfOverviewExportEnabled: false,
         selfOverviewPath: "Ambra/Self-Overview.md",
+      },
+      privacy: {
+        enabled: true,
+        redactSecrets: true,
+        redactPersonal: true,
+        imageOcrBlackout: true,
+        shapePreserving: true,
+        blockPrivateKeys: true,
+        customWords: [],
+        allowlist: [],
       },
     };
 
@@ -354,8 +365,90 @@ async function installTauriMock(page: Page, options: MockSetupOptions = {}) {
               ...config.browserBridge,
               ...((patch.browserBridge as object | undefined) ?? {}),
             },
+            privacy: {
+              ...config.privacy,
+              ...((patch.privacy as object | undefined) ?? {}),
+            },
           };
           return config;
+        }
+        case "privacy_get_audit_log":
+          return [
+            {
+              timestamp: "2026-12-13T03:10:00Z",
+              slot: "chat",
+              provider: "openai",
+              maskedCount: 2,
+              imageBlackoutBoxes: 1,
+              blocked: false,
+              kinds: { PHONE: 1, API_KEY: 1 },
+              hints: ["PHONE(11)", "API_KEY(32)"],
+            },
+          ];
+        case "privacy_clear_audit_log":
+          return null;
+        case "privacy_test_redaction": {
+          const text = String(args.text ?? "");
+          return {
+            masked: text
+              .replace(/13812345678/g, "{{PHONE_e2e00001}}")
+              .replace(/sk-proj-[A-Za-z0-9]+/g, "{{API_KEY_e2e00002}}"),
+            hits: [
+              {
+                kind: "PHONE",
+                placeholder: "{{PHONE_e2e00001}}",
+                action: "mask",
+                hint: "PHONE(11)",
+                charLen: 11,
+              },
+              {
+                kind: "API_KEY",
+                placeholder: "{{API_KEY_e2e00002}}",
+                action: "mask",
+                hint: "API_KEY(32)",
+                charLen: 32,
+              },
+            ],
+            blocked: false,
+            blockReason: null,
+          };
+        }
+        case "onboarding_save_life_interview": {
+          const payload = (args.payload ?? {}) as Record<string, unknown>;
+          const nickname = String(payload.nickname ?? "").trim();
+          const goalDetail = String(payload.goalDetail ?? "").trim();
+          const newId = `pmem_interview_${memories.length + 1}`;
+          memories.unshift({
+            id: newId,
+            dimension: "01-profile-relations",
+            memoryRole: "self",
+            title: "个人身份与当下人生阶段",
+            content: `希望被称呼为：${nickname || "朋友"}；近期主线：${goalDetail || "持续成长"}`,
+            horizon: "long-term",
+            status: "active",
+            confidence: 0.98,
+            weight: 0.95,
+            salience: 0.9,
+            recallCount: 0,
+            lastRecalledAt: null,
+            validAt: "2026-12-13T03:15:00Z",
+            invalidAt: null,
+            createdAt: "2026-12-13T03:15:00Z",
+            expiredAt: null,
+            evolutionPrevId: null,
+            evolutionReason: null,
+            sceneId: null,
+            sourceRefs: ["onboarding:life-interview"],
+            tags: ["life-interview"],
+            updatedAt: "2026-12-13T03:15:00Z",
+          });
+          config = { ...config, lifeInterviewCompleted: true };
+          return {
+            savedMemories: 1,
+            updatedCoreBlocks: 3,
+            openLoopCreated: true,
+            savedIds: [newId],
+          };
         }
         case "ai_has_secret":
           return false;
@@ -677,7 +770,8 @@ test.describe("Ambra Desktop UI E2E", () => {
     await page.getByText("暂不配置（仅本地笔记）").click();
     await page.getByRole("button", { name: "下一步" }).click();
 
-    // Step 3: Companion & Privacy baseline (Screen Sense OFF by default)
+    // Step 3: Companion & Privacy baseline (Cloud Redaction ON, Screen Sense OFF)
+    await expect(page.getByTestId("cloud-redaction-default-notice")).toBeVisible();
     await expect(page.getByTestId("screen-sense-default-notice")).toBeVisible();
     await page.getByRole("button", { name: "进入 Ambra 工作台" }).click();
 
@@ -915,5 +1009,65 @@ test.describe("Ambra Desktop UI E2E", () => {
     const editor = page.getByTestId("ambra-markdown-editor");
     await expect(editor).toHaveAttribute("data-measure", "wide");
     await expect(page.getByTestId("markdown-format-ribbon")).toBeVisible();
+  });
+
+  test("6. Default-ON Cloud Privacy Shield & AskUserQuestion Life Interview -> 5D Memory", async ({
+    page,
+  }) => {
+    await installTauriMock(page, {
+      onboardingCompleted: false,
+      vaultPath: null,
+    });
+    await page.goto("/");
+
+    // Walk Step 1 -> Step 2 -> Step 3 -> Step 4 Life Interview
+    await page.getByLabel("Vault 路径").fill("D:/AmbraE2EVault");
+    await page.getByRole("button", { name: "打开并继续" }).click();
+    await page.getByText("暂不配置（仅本地笔记）").click();
+    await page.getByRole("button", { name: "下一步" }).click();
+    await expect(page.getByTestId("cloud-redaction-default-notice")).toBeVisible();
+    await page.getByRole("button", { name: /开始人生初遇深访/ }).click();
+
+    await expect(page.getByTestId("life-interview-panel")).toBeVisible();
+    await page.getByLabel("希望琥珀怎么称呼你").fill("小强");
+    await page.getByRole("radio", { name: /独立开发/ }).click();
+    // Jump directly to Q3 via pill and fill goal, then jump to Q8 and save
+    await page.getByRole("tab", { name: "3", exact: true }).click();
+    await page.getByLabel("具体目标说明").fill("打造高隐私桌面伴侣琥珀");
+    await page.getByRole("tab", { name: "8", exact: true }).click();
+    await page.getByRole("checkbox", { name: /敏感隐私绝不外泄/ }).click();
+    await page.getByRole("button", { name: "保存并写入五维记忆" }).click();
+
+    await expect(page.getByTestId("ambra-workbench")).toBeVisible();
+
+    // Open 5D Memory tab and verify interview memory persisted
+    await page.getByRole("button", { name: /五维记忆/ }).click();
+    await expect(page.getByTestId("memory-atlas")).toContainText(
+      "个人身份与当下人生阶段",
+    );
+    await expect(page.getByTestId("memory-atlas")).toContainText(
+      "打造高隐私桌面伴侣琥珀",
+    );
+
+    // Open Settings -> Privacy Redaction & OCR Blackout panel (Default ON)
+    await page.getByRole("button", { name: /系统设置/ }).click();
+    await page.getByRole("tab", { name: "隐私脱敏与桥接" }).click();
+    await expect(page.getByTestId("privacy-redaction-panel")).toBeVisible();
+    await expect(page.getByTestId("privacy-shield-status-chip")).toContainText(
+      "默认开启",
+    );
+    await expect(
+      page.getByLabel("云端截图本地 OCR 像素涂黑"),
+    ).toBeChecked();
+
+    // Test live redaction tester
+    await page.getByRole("button", { name: "填入示例" }).click();
+    await page.getByRole("button", { name: "测试脱敏效果" }).click();
+    await expect(page.getByTestId("privacy-test-output")).toContainText(
+      "{{PHONE_e2e00001}}",
+    );
+    await expect(page.getByTestId("privacy-test-output")).toContainText(
+      "{{API_KEY_e2e00002}}",
+    );
   });
 });
