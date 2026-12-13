@@ -5,12 +5,14 @@ import {
   Cpu,
   FolderOpen,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { Button, GlassCard } from "../../components";
 import type { AiProviderKind, CompanionRelationMode } from "../../lib/types";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useVaultStore } from "../../stores/vaultStore";
+import { LifeInterviewPanel } from "./LifeInterviewPanel";
 
 export interface OnboardingWizardProps {
   theme?: "light" | "dark";
@@ -55,7 +57,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
   const ollamaModels = useSettingsStore((s) => s.ollamaModels);
   const settingsError = useSettingsStore((s) => s.error);
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Step 1: Vault
   const [vaultMode, setVaultMode] = useState<"create" | "existing">("create");
@@ -184,17 +186,18 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         <div className="ambra-onboarding-header">
           <div className="ambra-chip is-purple">
             <Sparkles size={13} />
-            <span>Ambra 琥珀 · 首次使用引导 ({step}/3)</span>
+            <span>Ambra 琥珀 · 首次使用引导 ({step}/4)</span>
           </div>
           <h1 className="ambra-paper-title">
             {step === 1 && "第一步：选择你的本地知识库（Vault）"}
             {step === 2 && "第二步：配置 AI 能力模式"}
             {step === 3 && "第三步：选择陪伴关系与隐私基线"}
+            {step === 4 && "第四步：人生初遇深访（写入五维记忆库）"}
           </h1>
         </div>
 
         <div className="ambra-onboarding-steps" aria-label="引导步骤">
-          {[1, 2, 3].map((idx) => (
+          {[1, 2, 3, 4].map((idx) => (
             <span
               key={idx}
               className={`ambra-step-dot${step === idx ? " is-current" : ""}${step > idx ? " is-done" : ""}`}
@@ -433,6 +436,19 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               ))}
             </div>
 
+            <div
+              className="ambra-privacy-notice is-positive"
+              data-testid="cloud-redaction-default-notice"
+            >
+              <ShieldCheck size={16} />
+              <div>
+                <strong>云端隐私防护默认开启（ON）：自动文本脱敏 + 本地 OCR 截图涂黑</strong>
+                <p>
+                  使用云端 LLM API 时，Ambra 默认在本地将手机号、身份证、银行卡、密钥、人名、路径用户名与公网 IP 替换为确定性占位符，并在发送视觉截图前通过 Windows 原生 OCR 涂黑敏感文字像素；本地 Ollama 接口自动跳过。
+                </p>
+              </div>
+            </div>
+
             <div className="ambra-privacy-notice" data-testid="screen-sense-default-notice">
               <ShieldAlert size={16} />
               <div>
@@ -453,14 +469,34 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
               <Button variant="ghost" onClick={() => setStep(2)}>
                 上一步
               </Button>
-              <Button
-                variant="primary"
-                loading={step3Busy}
-                onClick={() => void handleFinish()}
-              >
-                进入 Ambra 工作台
-              </Button>
+              <div className="ambra-field-row">
+                <Button
+                  variant="ghost"
+                  loading={step3Busy}
+                  onClick={() => void handleFinish()}
+                >
+                  进入 Ambra 工作台
+                </Button>
+                <Button
+                  variant="primary"
+                  icon={<Sparkles size={14} />}
+                  onClick={() => setStep(4)}
+                >
+                  开始人生初遇深访（推荐）
+                </Button>
+              </div>
             </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="ambra-onboarding-body" data-testid="onboarding-step-4">
+            <LifeInterviewPanel
+              mode="onboarding"
+              onBack={() => setStep(3)}
+              onSkip={() => void handleFinish()}
+              onComplete={() => void handleFinish()}
+            />
           </div>
         )}
       </GlassCard>

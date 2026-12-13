@@ -23,6 +23,9 @@ import type {
   DocumentDetail,
   ExportOverviewReceipt,
   ImportLegacyReceipt,
+  LifeInterviewPayload,
+  LifeInterviewReceipt,
+  MaskTextResult,
   MemoryCandidateDto,
   MemoryRole,
   MemoryStatus,
@@ -34,6 +37,7 @@ import type {
   PetCreateRequest,
   PetPackDto,
   QuickCaptureReceipt,
+  RedactionAuditEntry,
   RelationshipProfileDto,
   RenameReceipt,
   SaveAttachmentReceipt,
@@ -226,6 +230,14 @@ export function memoryGetMentalModel(): Promise<MentalModelDto> {
 
 export function memoryExportOverviewMd(): Promise<ExportOverviewReceipt> {
   return invoke<ExportOverviewReceipt>("memory_export_overview_md");
+}
+
+export function onboardingSaveLifeInterview(
+  payload: LifeInterviewPayload,
+): Promise<LifeInterviewReceipt> {
+  return invoke<LifeInterviewReceipt>("onboarding_save_life_interview", {
+    payload,
+  });
 }
 
 /* ---------- 3. Companion & Roundtable Commands ---------- */
@@ -434,6 +446,18 @@ export function bridgeRegenerateToken(): Promise<BridgeRegenerateTokenResult> {
   return invoke<BridgeRegenerateTokenResult>("bridge_regenerate_token");
 }
 
+export function privacyTestRedaction(text: string): Promise<MaskTextResult> {
+  return invoke<MaskTextResult>("privacy_test_redaction", { text });
+}
+
+export function privacyGetAuditLog(): Promise<RedactionAuditEntry[]> {
+  return invoke<RedactionAuditEntry[]>("privacy_get_audit_log");
+}
+
+export function privacyClearAuditLog(): Promise<void> {
+  return invoke<void>("privacy_clear_audit_log");
+}
+
 /* ---------- 6. Customization Packs (Themes & Pet Characters) ---------- */
 
 export function themeList(): Promise<ThemePackDto[]> {
@@ -563,6 +587,7 @@ export const ipc = {
     getEvolutionChain: memoryGetEvolutionChain,
     getMentalModel: memoryGetMentalModel,
     exportOverviewMd: memoryExportOverviewMd,
+    saveLifeInterview: onboardingSaveLifeInterview,
   },
   companion: {
     listSessions: chatListSessions,
@@ -599,6 +624,9 @@ export const ipc = {
     detectLocalOllama: aiDetectLocalOllama,
     getBridgeInfo: bridgeGetConnectionInfo,
     regenerateBridgeToken: bridgeRegenerateToken,
+    testPrivacyRedaction: privacyTestRedaction,
+    getPrivacyAuditLog: privacyGetAuditLog,
+    clearPrivacyAuditLog: privacyClearAuditLog,
   },
   events: {
     listen: listenAmbraEvent,

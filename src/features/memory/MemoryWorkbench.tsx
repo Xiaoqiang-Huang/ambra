@@ -1,8 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { Brain, Download, FileUp, Layers, Sparkles, X } from "lucide-react";
-import { Button, toast } from "../../components";
+import {
+  Brain,
+  Download,
+  FileUp,
+  HeartHandshake,
+  Layers,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { Button, Modal, toast } from "../../components";
 import type { PersonaMemoryDto } from "../../lib/types";
 import { useMemoryStore } from "../../stores/memoryStore";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { LifeInterviewPanel } from "../onboarding/LifeInterviewPanel";
 import { CandidateReviewQueue } from "./CandidateReviewQueue";
 import { EvolutionTimeline } from "./EvolutionTimeline";
 import { LegacyImportModal } from "./LegacyImportModal";
@@ -32,9 +42,13 @@ export const MemoryWorkbench: React.FC<MemoryWorkbenchProps> = ({
   const subscribeCandidateEvents = useMemoryStore(
     (s) => s.subscribeCandidateEvents,
   );
+  const lifeInterviewCompleted = useSettingsStore(
+    (s) => s.config?.lifeInterviewCompleted ?? false,
+  );
 
   const [subTab, setSubTab] = useState<MemoryWorkbenchTab>(initialTab);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [interviewModalOpen, setInterviewModalOpen] = useState(false);
   const [evolutionOpen, setEvolutionOpen] = useState(false);
   const [evolutionTitle, setEvolutionTitle] = useState<string | undefined>(
     undefined,
@@ -111,6 +125,14 @@ export const MemoryWorkbench: React.FC<MemoryWorkbenchProps> = ({
         </div>
 
         <div className="ambra-memory-toolbar">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<HeartHandshake size={14} />}
+            onClick={() => setInterviewModalOpen(true)}
+          >
+            {lifeInterviewCompleted ? "更新人生深访" : "开启人生深访"}
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -208,6 +230,19 @@ export const MemoryWorkbench: React.FC<MemoryWorkbenchProps> = ({
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
       />
+
+      <Modal
+        open={interviewModalOpen}
+        onClose={() => setInterviewModalOpen(false)}
+        title="人生初遇深访 · 沉淀至五维记忆库"
+        className="ambra-interview-modal"
+      >
+        <LifeInterviewPanel
+          mode="modal"
+          onSkip={() => setInterviewModalOpen(false)}
+          onComplete={() => setInterviewModalOpen(false)}
+        />
+      </Modal>
     </article>
   );
 };
