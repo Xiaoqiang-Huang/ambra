@@ -6,8 +6,78 @@ import {
   EditorView,
   ViewPlugin,
   type ViewUpdate,
+  WidgetType,
 } from "@codemirror/view";
 import { findFrontmatterSpan } from "./frontmatterFoldExtension";
+
+class CodeBlockHeaderWidget extends WidgetType {
+  constructor(
+    private readonly lang: string,
+    private readonly codeBody: string,
+    private readonly linePos: number,
+  ) {
+    super();
+  }
+
+  eq(other: CodeBlockHeaderWidget): boolean {
+    return (
+      other.lang === this.lang &&
+      other.codeBody === this.codeBody &&
+      other.linePos === this.linePos
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const bar = document.createElement("span");
+    bar.className = "cm-ambra-code-header";
+
+    const badge = document.createElement("span");
+    badge.className = "cm-ambra-code-lang";
+    badge.textContent = this.lang || "code";
+    badge.title = "点击编辑代码块语言";
+    badge.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.linePos } });
+      view.focus();
+    });
+    bar.appendChild(badge);
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "cm-ambra-code-copy";
+    copyBtn.textContent = "复制";
+    copyBtn.setAttribute("aria-label", "复制代码块");
+    copyBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void navigator.clipboard?.writeText(this.codeBody).then(() => {
+        copyBtn.textContent = "已复制";
+        window.setTimeout(() => {
+          copyBtn.textContent = "复制";
+        }, 1400);
+      });
+    });
+    bar.appendChild(copyBtn);
+
+    return bar;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class HorizontalRuleWidget extends WidgetType {
+  eq(): boolean {
+    return true;
+  }
+  toDOM(): HTMLElement {
+    const hr = document.createElement("span");
+    hr.className = "cm-ambra-hr-widget";
+    hr.setAttribute("aria-hidden", "true");
+    return hr;
+  }
+}
 
 export function selectionTouchesLine(
   state: EditorState,
@@ -91,8 +161,90 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
           return false;
         }
 
-        if (name === "FencedCode" || name === "InlineCode") {
+        if (name === "FencedCode") {
           codeRanges.push({ from: node.from, to: node.to });
+          const startLine = state.doc.lineAt(node.from);
+          const endLine = state.doc.lineAt(node.to);
+          const langMatch = startLine.text.trim().match(/^`{3,}\s*([a-zA-Z0-9_+-]*)/);
+          const lang = langMatch?.[1] ?? "";
+          const bodyStart =
+            startLine.number < endLine.number
+              ? state.doc.line(startLine.number + 1).from
+              : startLine.to;
+          const bodyEnd =
+            endLine.text.trim().startsWith("```") && endLine.number > startLine.number
+              ? state.doc.line(endLine.number - 1).to
+              : endLine.to;
+          const codeBody =
+            bodyStart <= bodyEnd ? state.doc.sliceString(bodyStart, bodyEnd) : "";
+
+          for (let ln = startLine.number; ln <= endLine.number; ln += 1) {
+            const lineObj = state.doc.line(ln);
+            const cls = [
+              "cm-ambra-codeblock-line",
+              ln === startLine.number ? "cm-ambra-codeblock-start" : "",
+              ln === endLine.number ? "cm-ambra-codeblock-end" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              lineObj.from,
+              lineObj.from,
+              Decoration.line({ attributes: { class: cls } }),
+            );
+          }
+
+          if (
+            startLine.from < startLine.to &&
+            !selectionTouchesLine(state, startLine.from, startLine.to)
+          ) {
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              startLine.from,
+              startLine.to,
+              Decoration.replace({
+                widget: new CodeBlockHeaderWidget(lang, codeBody, startLine.from),
+              }),
+              true,
+            );
+          }
+          if (
+            endLine.number > startLine.number &&
+            endLine.text.trim().startsWith("```") &&
+            endLine.from < endLine.to &&
+            !selectionTouchesLine(state, endLine.from, endLine.to)
+          ) {
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              endLine.from,
+              endLine.to,
+              Decoration.replace({}),
+              true,
+            );
+          }
+          return;
+        }
+
+        if (name === "InlineCode") {
+          codeRanges.push({ from: node.from, to: node.to });
+        }
+
+        if (name === "HorizontalRule") {
+          if (!selectionTouchesLine(state, node.from, node.to)) {
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              node.from,
+              node.to,
+              Decoration.replace({ widget: new HorizontalRuleWidget() }),
+              true,
+            );
+          }
+          return;
         }
 
         const headingClass = HEADING_CLASS_MAP[name];
@@ -111,9 +263,9 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
         if (name === "Blockquote") {
           const firstLine = state.doc.lineAt(node.from);
           const match = firstLine.text.match(/^\s*>\s*\[!([a-zA-Z0-9_-]+)\]/);
+          const endLine = state.doc.lineAt(node.to).number;
           if (match) {
             const calloutType = match[1].toLowerCase();
-            const endLine = state.doc.lineAt(node.to).number;
             for (let ln = firstLine.number; ln <= endLine; ln += 1) {
               const lineObj = state.doc.line(ln);
               addRangeOnce(
@@ -125,6 +277,19 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
                   attributes: {
                     class: `cm-ambra-callout cm-ambra-callout-${calloutType}`,
                   },
+                }),
+              );
+            }
+          } else {
+            for (let ln = firstLine.number; ln <= endLine; ln += 1) {
+              const lineObj = state.doc.line(ln);
+              addRangeOnce(
+                decorations,
+                replacedKeys,
+                lineObj.from,
+                lineObj.from,
+                Decoration.line({
+                  attributes: { class: "cm-ambra-blockquote-line" },
                 }),
               );
             }
@@ -203,7 +368,7 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
           return;
         }
 
-        if (name === "EmphasisMark") {
+        if (name === "EmphasisMark" || name === "StrikethroughMark") {
           addRangeOnce(
             decorations,
             replacedKeys,
@@ -211,6 +376,17 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
             node.to,
             Decoration.replace({}),
             true,
+          );
+          return;
+        }
+
+        if (name === "Strikethrough") {
+          addRangeOnce(
+            decorations,
+            replacedKeys,
+            node.from,
+            node.to,
+            Decoration.mark({ class: "cm-ambra-strike" }),
           );
           return;
         }
@@ -254,43 +430,55 @@ export function buildLivePreviewDecorations(view: EditorView): DecorationSet {
       processedLines.add(ln);
 
       const line = state.doc.line(ln);
-      const regex = /==([^=\n]+)==/g;
-      let match: RegExpExecArray | null;
-      while ((match = regex.exec(line.text)) !== null) {
-        const mFrom = line.from + match.index;
-        const mTo = mFrom + match[0].length;
-        const inCode = codeRanges.some(
-          (r) => mFrom < r.to && mTo > r.from,
-        );
-        if (inCode) continue;
+      const inlinePatterns: Array<{
+        regex: RegExp;
+        delimLen: number;
+        className: string;
+      }> = [
+        { regex: /==([^=\n]+)==/g, delimLen: 2, className: "cm-ambra-highlight" },
+        { regex: /~~([^~\n]+)~~/g, delimLen: 2, className: "cm-ambra-strike" },
+        { regex: /\$\$([^$\n]+)\$\$/g, delimLen: 2, className: "cm-ambra-math-block" },
+        { regex: /(?<!\$)\$([^$\n]+)\$(?!\$)/g, delimLen: 1, className: "cm-ambra-math-inline" },
+      ];
 
-        const innerFrom = mFrom + 2;
-        const innerTo = mTo - 2;
-        addRangeOnce(
-          decorations,
-          replacedKeys,
-          innerFrom,
-          innerTo,
-          Decoration.mark({ class: "cm-ambra-highlight" }),
-        );
+      for (const pat of inlinePatterns) {
+        let match: RegExpExecArray | null;
+        while ((match = pat.regex.exec(line.text)) !== null) {
+          const mFrom = line.from + match.index;
+          const mTo = mFrom + match[0].length;
+          const inCode = codeRanges.some(
+            (r) => mFrom < r.to && mTo > r.from,
+          );
+          if (inCode) continue;
 
-        if (!selectionTouchesLine(state, mFrom, mTo)) {
+          const innerFrom = mFrom + pat.delimLen;
+          const innerTo = mTo - pat.delimLen;
           addRangeOnce(
             decorations,
             replacedKeys,
-            mFrom,
-            mFrom + 2,
-            Decoration.replace({}),
-            true,
+            innerFrom,
+            innerTo,
+            Decoration.mark({ class: pat.className }),
           );
-          addRangeOnce(
-            decorations,
-            replacedKeys,
-            mTo - 2,
-            mTo,
-            Decoration.replace({}),
-            true,
-          );
+
+          if (!selectionTouchesLine(state, mFrom, mTo)) {
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              mFrom,
+              innerFrom,
+              Decoration.replace({}),
+              true,
+            );
+            addRangeOnce(
+              decorations,
+              replacedKeys,
+              innerTo,
+              mTo,
+              Decoration.replace({}),
+              true,
+            );
+          }
         }
       }
     }

@@ -58,6 +58,32 @@ const SLASH_TEMPLATES: SlashTemplate[] = [
     insert: "> [!NOTE] 核心要点\n> ",
   },
   {
+    label: "/tip",
+    detail: "技巧提示 TIP",
+    info: "插入绿色技巧提示卡片",
+    insert: "> [!TIP] 实用技巧\n> ",
+  },
+  {
+    label: "/warning",
+    detail: "风险警示 WARNING",
+    info: "插入警示卡片",
+    insert: "> [!WARNING] 注意事项\n> ",
+  },
+  {
+    label: "/math",
+    detail: "公式块 LaTeX",
+    info: "插入居中数学公式块",
+    insert: "$$\nE = mc^2\n$$",
+    cursorOffsetFromEnd: 3,
+  },
+  {
+    label: "/image",
+    detail: "插入图片",
+    info: "插入本地或网络图片语法（也可直接 Ctrl+V 粘贴截图）",
+    insert: "![图片描述](Attachments/)",
+    cursorOffsetFromEnd: 1,
+  },
+  {
     label: "/code",
     detail: "代码块",
     info: "插入围栏代码块",

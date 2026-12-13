@@ -14,10 +14,12 @@ import {
   Heading3,
   Highlighter,
   Italic,
+  Link,
   Link2,
   ListTodo,
   Maximize2,
   Minimize2,
+  Minus,
   PanelRight,
   PanelRightOpen,
   Pin,
@@ -26,12 +28,16 @@ import {
   Save,
   Search,
   ShieldOff,
+  Sigma,
+  Sparkles,
+  Strikethrough,
   Table,
   Type,
   X,
 } from "lucide-react";
 import { Button, toast } from "../../components";
 import {
+  type EditorCursorPosition,
   type EditorJumpRequest,
   type EditorMeasureMode,
   MarkdownEditor,
@@ -93,20 +99,26 @@ const MEASURE_LABELS: Record<EditorMeasureMode, string> = {
 const FORMAT_ITEMS: {
   action: MarkdownFormatAction;
   label: string;
+  shortcut?: string;
   icon: React.ReactNode;
 }[] = [
   { action: "h1", label: "一级标题", icon: <Heading1 size={13} /> },
   { action: "h2", label: "二级标题", icon: <Heading2 size={13} /> },
   { action: "h3", label: "三级标题", icon: <Heading3 size={13} /> },
-  { action: "bold", label: "加粗", icon: <Bold size={13} /> },
-  { action: "italic", label: "斜体", icon: <Italic size={13} /> },
-  { action: "highlight", label: "高亮", icon: <Highlighter size={13} /> },
-  { action: "inline-code", label: "行内代码", icon: <Code size={13} /> },
-  { action: "todo", label: "待办任务", icon: <ListTodo size={13} /> },
+  { action: "bold", label: "加粗", shortcut: "Ctrl+B", icon: <Bold size={13} /> },
+  { action: "italic", label: "斜体", shortcut: "Ctrl+I", icon: <Italic size={13} /> },
+  { action: "strikethrough", label: "删除线", shortcut: "Ctrl+Shift+X", icon: <Strikethrough size={13} /> },
+  { action: "highlight", label: "高亮", shortcut: "Ctrl+Shift+H", icon: <Highlighter size={13} /> },
+  { action: "inline-code", label: "行内代码", shortcut: "Ctrl+E", icon: <Code size={13} /> },
+  { action: "link", label: "超链接", shortcut: "Ctrl+K", icon: <Link size={13} /> },
+  { action: "math", label: "数学公式", icon: <Sigma size={13} /> },
+  { action: "todo", label: "待办任务", shortcut: "Ctrl+L", icon: <ListTodo size={13} /> },
   { action: "quote", label: "引用段落", icon: <Quote size={13} /> },
+  { action: "callout", label: "提示卡片 Callout", icon: <Sparkles size={13} /> },
   { action: "wikilink", label: "双向链接", icon: <Link2 size={13} /> },
   { action: "code-block", label: "代码块", icon: <FileCode2 size={13} /> },
   { action: "table", label: "插入表格", icon: <Table size={13} /> },
+  { action: "divider", label: "分割线", icon: <Minus size={13} /> },
 ];
 
 export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
@@ -118,6 +130,7 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   onOpenQuickSwitcher,
   onSearchTag,
 }) => {
+  const vaultInfo = useVaultStore((s) => s.vaultInfo);
   const allNotePaths = useVaultStore((s) => s.allNotePaths);
   const createDoc = useVaultStore((s) => s.createDoc);
 
@@ -153,6 +166,11 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
   const [jumpRequest, setJumpRequest] = useState<EditorJumpRequest | null>(
     null,
   );
+  const [cursorPos, setCursorPos] = useState<EditorCursorPosition>({
+    line: 1,
+    col: 1,
+    selectedChars: 0,
+  });
 
   const activeDoc = activeTabPath ? docsByPath[activeTabPath] : undefined;
   const activeContent = activeTabPath
@@ -354,7 +372,11 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
                         type="button"
                         className="ambra-format-btn"
                         aria-label={`格式：${item.label}`}
-                        title={item.label}
+                        title={
+                          item.shortcut
+                            ? `${item.label} (${item.shortcut})`
+                            : item.label
+                        }
                         onClick={() => editorRef.current?.applyFormat(item.action)}
                       >
                         {item.icon}
@@ -370,6 +392,7 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
               <MarkdownEditor
                 ref={editorRef}
                 docPath={activeTabPath}
+                vaultRootPath={vaultInfo?.rootPath ?? null}
                 content={activeContent}
                 viewMode={viewMode}
                 theme={theme}
@@ -378,6 +401,7 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
                 jumpToLine={jumpRequest}
                 onChange={(nextContent) => updateDraft(activeTabPath, nextContent)}
                 onSave={() => saveDoc(activeTabPath)}
+                onCursorChange={setCursorPos}
                 onOpenWikilink={(target) => {
                   void resolveWikilinkTarget(target);
                 }}
@@ -409,6 +433,17 @@ export const VaultWorkbench: React.FC<VaultWorkbenchProps> = ({
                   )}
                 </div>
                 <div className="ambra-editor-statusbar-right">
+                  {viewMode !== "reading" && (
+                    <>
+                      <span data-testid="editor-cursor-pos">
+                        行 {cursorPos.line}, 列 {cursorPos.col}
+                        {cursorPos.selectedChars > 0
+                          ? ` (已选 ${cursorPos.selectedChars})`
+                          : ""}
+                      </span>
+                      <span>·</span>
+                    </>
+                  )}
                   <span>{docMetrics.words} 字</span>
                   <span>·</span>
                   <span>{docMetrics.lines} 行</span>

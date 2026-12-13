@@ -5226,3 +5226,10 @@ body,
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.ambra-tree-folder.is-drop-target,
+.ambra-file-tree-list.is-drop-target {
+  outline: 1.5px dashed var(--lg-accent, #b86a1e);
+  background: rgba(184, 106, 30, 0.08);
+  border-radius: 10px;
+}

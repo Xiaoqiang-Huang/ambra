@@ -6,8 +6,11 @@ export type MarkdownFormatAction =
   | "h3"
   | "bold"
   | "italic"
+  | "strikethrough"
   | "highlight"
   | "inline-code"
+  | "link"
+  | "math"
   | "code-block"
   | "todo"
   | "quote"
@@ -24,6 +27,47 @@ function wrapSelection(
 ): void {
   const { from, to } = view.state.selection.main;
   const selected = view.state.sliceDoc(from, to);
+
+  // Toggle unwrap if the surrounding text already has the exact prefix/suffix
+  const beforeStart = Math.max(0, from - prefix.length);
+  const afterEnd = Math.min(view.state.doc.length, to + suffix.length);
+  const surroundingBefore = view.state.sliceDoc(beforeStart, from);
+  const surroundingAfter = view.state.sliceDoc(to, afterEnd);
+
+  if (
+    selected.length > 0 &&
+    surroundingBefore === prefix &&
+    surroundingAfter === suffix
+  ) {
+    view.dispatch({
+      changes: { from: beforeStart, to: afterEnd, insert: selected },
+      selection: {
+        anchor: beforeStart,
+        head: beforeStart + selected.length,
+      },
+    });
+    view.focus();
+    return;
+  }
+
+  // Toggle unwrap if the selection itself starts/ends with prefix/suffix
+  if (
+    selected.length >= prefix.length + suffix.length &&
+    selected.startsWith(prefix) &&
+    selected.endsWith(suffix)
+  ) {
+    const inner = selected.slice(prefix.length, selected.length - suffix.length);
+    view.dispatch({
+      changes: { from, to, insert: inner },
+      selection: {
+        anchor: from,
+        head: from + inner.length,
+      },
+    });
+    view.focus();
+    return;
+  }
+
   const body = selected || placeholder;
   const insert = `${prefix}${body}${suffix}`;
   view.dispatch({
@@ -91,11 +135,31 @@ export function applyMarkdownFormat(
     case "italic":
       wrapSelection(view, "*", "*", "斜体文本");
       break;
+    case "strikethrough":
+      wrapSelection(view, "~~", "~~", "删除线");
+      break;
     case "highlight":
       wrapSelection(view, "==", "==", "高亮重点");
       break;
     case "inline-code":
       wrapSelection(view, "`", "`", "code");
+      break;
+    case "link": {
+      const { from, to } = view.state.selection.main;
+      const selected = view.state.sliceDoc(from, to) || "链接文字";
+      const insert = `[${selected}](https://)`;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: {
+          anchor: from + selected.length + 3,
+          head: from + insert.length - 1,
+        },
+      });
+      view.focus();
+      break;
+    }
+    case "math":
+      wrapSelection(view, "$", "$", "E = mc^2");
       break;
     case "wikilink":
       wrapSelection(view, "[[", "]]", "笔记标题");

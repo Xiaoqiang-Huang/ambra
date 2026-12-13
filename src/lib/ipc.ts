@@ -137,6 +137,22 @@ export function vaultRenameDoc(
   });
 }
 
+export function vaultCreateFolder(path: string): Promise<string> {
+  return invoke<string>("vault_create_folder", { path });
+}
+
+export function vaultRenameFolder(
+  oldPath: string,
+  newPath: string,
+  updateBacklinks = true,
+): Promise<RenameReceipt> {
+  return invoke<RenameReceipt>("vault_rename_folder", {
+    oldPath,
+    newPath,
+    updateBacklinks,
+  });
+}
+
 export function vaultSaveAttachment(
   docPath: string,
   fileName: string,
@@ -577,6 +593,8 @@ export const ipc = {
     createDoc: vaultCreateDoc,
     deleteDoc: vaultDeleteDoc,
     renameDoc: vaultRenameDoc,
+    createFolder: vaultCreateFolder,
+    renameFolder: vaultRenameFolder,
     saveAttachment: vaultSaveAttachment,
     searchHybrid: vaultSearchHybrid,
     getGraph: vaultGetGraph,

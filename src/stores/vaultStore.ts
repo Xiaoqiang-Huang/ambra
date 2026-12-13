@@ -4,11 +4,13 @@ import {
   formatAmbraError,
   listenAmbraEvent,
   vaultCreateDoc,
+  vaultCreateFolder,
   vaultDeleteDoc,
   vaultGetGraph,
   vaultGetTree,
   vaultOpenOrCreate,
   vaultRenameDoc,
+  vaultRenameFolder,
   vaultSearchHybrid,
 } from "../lib/ipc";
 import type {
@@ -60,6 +62,12 @@ export interface VaultState {
   ) => Promise<WriteReceipt | null>;
   deleteDoc: (path: string) => Promise<boolean>;
   renameDoc: (
+    oldPath: string,
+    newPath: string,
+    updateBacklinks?: boolean,
+  ) => Promise<RenameReceipt | null>;
+  createFolder: (path: string) => Promise<string | null>;
+  renameFolder: (
     oldPath: string,
     newPath: string,
     updateBacklinks?: boolean,
@@ -154,6 +162,30 @@ export const useVaultStore = create<VaultState>((set, get) => ({
           receipt.newPath,
           receipt.updatedFiles,
         );
+      return receipt;
+    } catch (err) {
+      set({ error: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  createFolder: async (path) => {
+    set({ error: null });
+    try {
+      const created = await vaultCreateFolder(path);
+      await get().refreshTree();
+      return created;
+    } catch (err) {
+      set({ error: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  renameFolder: async (oldPath, newPath, updateBacklinks = true) => {
+    set({ error: null });
+    try {
+      const receipt = await vaultRenameFolder(oldPath, newPath, updateBacklinks);
+      await get().refreshTree();
       return receipt;
     } catch (err) {
       set({ error: formatAmbraError(err).message });

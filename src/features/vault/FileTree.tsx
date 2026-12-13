@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  FolderPlus,
   Search,
   Trash2,
   X,
@@ -45,6 +46,8 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const createDoc = useVaultStore((s) => s.createDoc);
   const renameDoc = useVaultStore((s) => s.renameDoc);
   const deleteDoc = useVaultStore((s) => s.deleteDoc);
+  const createFolder = useVaultStore((s) => s.createFolder);
+  const renameFolder = useVaultStore((s) => s.renameFolder);
 
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const openDoc = useEditorStore((s) => s.openDoc);
@@ -53,6 +56,11 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const [filterText, setFilterText] = useState("");
   const [creatingNote, setCreatingNote] = useState(false);
   const [newNotePath, setNewNotePath] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderPath, setNewFolderPath] = useState("");
+  const [draggedDocPath, setDraggedDocPath] = useState<string | null>(null);
+  const [dropTargetDir, setDropTargetDir] = useState<string | null>(null);
+  const [renameIsFolder, setRenameIsFolder] = useState(false);
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [manualVaultPath, setManualVaultPath] = useState(
     vaultInfo?.rootPath ?? "",
@@ -156,9 +164,53 @@ export const FileTree: React.FC<FileTreeProps> = ({
     }
   };
 
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = normalizeVaultPath(newFolderPath);
+    if (!trimmed) return;
+    const created = await createFolder(trimmed);
+    if (created) {
+      setNewFolderPath("");
+      setCreatingFolder(false);
+      toast.success(`已新建文件夹：${created}`);
+    }
+  };
+
+  const handleMoveDocToDir = async (sourcePath: string, targetDir: string) => {
+    const fileName = sourcePath.split("/").pop();
+    if (!fileName) return;
+    const dest = targetDir ? `${targetDir}/${fileName}` : fileName;
+    if (normalizeVaultPath(dest) === normalizeVaultPath(sourcePath)) return;
+    const receipt = await renameDoc(sourcePath, dest, true);
+    if (receipt) {
+      toast.success(
+        receipt.updatedLinkCount > 0
+          ? `已移动至 ${receipt.newPath}（同步更新 ${receipt.updatedLinkCount} 处双链）`
+          : `已移动至 ${receipt.newPath}`,
+      );
+    }
+  };
+
   const handleConfirmRename = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!renameTarget) return;
+    if (renameIsFolder) {
+      const target = normalizeVaultPath(renameNextPath);
+      if (!target || target === normalizeVaultPath(renameTarget)) {
+        setRenameTarget(null);
+        return;
+      }
+      const receipt = await renameFolder(renameTarget, target, updateBacklinks);
+      if (receipt) {
+        toast.success(
+          updateBacklinks && receipt.updatedLinkCount > 0
+            ? `已重命名文件夹并更新 ${receipt.updatedLinkCount} 处双链`
+            : `已重命名文件夹为 ${receipt.newPath}`,
+        );
+        setRenameTarget(null);
+      }
+      return;
+    }
     const target = ensureMarkdownExt(renameNextPath);
     if (!target || target === normalizeVaultPath(renameTarget)) {
       setRenameTarget(null);
@@ -193,19 +245,60 @@ export const FileTree: React.FC<FileTreeProps> = ({
     const normPath = normalizeVaultPath(node.path);
     if (node.isDir) {
       const isExpanded = expandedDirs[normPath] ?? true;
+      const isDropOver = dropTargetDir === normPath;
       return (
-        <div key={normPath} className="ambra-tree-folder">
-          <button
-            type="button"
-            className="ambra-tree-row is-dir"
-            style={{ paddingLeft: `${8 + depth * 12}px` }}
-            onClick={() => toggleDir(normPath)}
-            aria-expanded={isExpanded}
-          >
-            {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            <Folder size={14} className="ambra-tree-icon" />
-            <span className="ambra-tree-label">{node.name}</span>
-          </button>
+        <div
+          key={normPath}
+          className={`ambra-tree-folder${isDropOver ? " is-drop-target" : ""}`}
+          onDragOver={(e) => {
+            if (!draggedDocPath) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setDropTargetDir(normPath);
+          }}
+          onDragLeave={(e) => {
+            e.stopPropagation();
+            if (dropTargetDir === normPath) setDropTargetDir(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const src =
+              draggedDocPath || e.dataTransfer.getData("text/plain").trim();
+            setDraggedDocPath(null);
+            setDropTargetDir(null);
+            if (src) void handleMoveDocToDir(src, normPath);
+          }}
+        >
+          <div className="ambra-tree-row-wrap">
+            <button
+              type="button"
+              className="ambra-tree-row is-dir"
+              style={{ paddingLeft: `${8 + depth * 12}px` }}
+              onClick={() => toggleDir(normPath)}
+              aria-expanded={isExpanded}
+            >
+              {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              <Folder size={14} className="ambra-tree-icon" />
+              <span className="ambra-tree-label">{node.name}</span>
+            </button>
+            <div className="ambra-tree-actions">
+              <button
+                type="button"
+                className="ambra-tree-action-btn"
+                aria-label={`重命名文件夹 ${node.name}`}
+                title="重命名文件夹"
+                onClick={() => {
+                  setRenameIsFolder(true);
+                  setRenameTarget(normPath);
+                  setRenameNextPath(normPath);
+                  setUpdateBacklinks(true);
+                }}
+              >
+                <Edit3 size={12} />
+              </button>
+            </div>
+          </div>
           {isExpanded && node.children && node.children.length > 0 && (
             <div className="ambra-tree-children">
               {node.children.map((child) => renderNode(child, depth + 1))}
@@ -220,6 +313,16 @@ export const FileTree: React.FC<FileTreeProps> = ({
       <div
         key={normPath}
         className={`ambra-tree-row-wrap${isActive ? " is-active" : ""}`}
+        draggable
+        onDragStart={(e) => {
+          setDraggedDocPath(normPath);
+          e.dataTransfer.setData("text/plain", normPath);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => {
+          setDraggedDocPath(null);
+          setDropTargetDir(null);
+        }}
       >
         <button
           type="button"
@@ -238,6 +341,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
             aria-label={`重命名 ${node.name}`}
             title="重命名笔记"
             onClick={() => {
+              setRenameIsFolder(false);
               setRenameTarget(normPath);
               setRenameNextPath(normPath);
               setUpdateBacklinks(true);
@@ -275,9 +379,24 @@ export const FileTree: React.FC<FileTreeProps> = ({
             className="ambra-icon-btn"
             aria-label="新建笔记"
             title="新建笔记"
-            onClick={() => setCreatingNote((v) => !v)}
+            onClick={() => {
+              setCreatingFolder(false);
+              setCreatingNote((v) => !v);
+            }}
           >
             <FilePlus size={14} />
+          </button>
+          <button
+            type="button"
+            className="ambra-icon-btn"
+            aria-label="新建文件夹"
+            title="新建文件夹"
+            onClick={() => {
+              setCreatingNote(false);
+              setCreatingFolder((v) => !v);
+            }}
+          >
+            <FolderPlus size={14} />
           </button>
           <button
             type="button"
@@ -354,13 +473,61 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </form>
       )}
 
+      {creatingFolder && (
+        <form
+          className="ambra-tree-create-form"
+          onSubmit={(e) => void handleCreateFolder(e)}
+        >
+          <input
+            type="text"
+            className="ambra-input ambra-input--sm"
+            placeholder="例如 Projects/2026"
+            aria-label="新文件夹路径"
+            value={newFolderPath}
+            onChange={(e) => setNewFolderPath(e.target.value)}
+            autoFocus
+          />
+          <div className="ambra-tree-create-actions">
+            <Button type="submit" size="sm" variant="primary">
+              创建文件夹
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setCreatingFolder(false)}
+            >
+              取消
+            </Button>
+          </div>
+        </form>
+      )}
+
       {error && (
         <div className="ambra-inline-error" role="alert">
           {error}
         </div>
       )}
 
-      <div className="ambra-file-tree-list">
+      <div
+        className={`ambra-file-tree-list${dropTargetDir === "" ? " is-drop-target" : ""}`}
+        onDragOver={(e) => {
+          if (!draggedDocPath) return;
+          e.preventDefault();
+          setDropTargetDir("");
+        }}
+        onDragLeave={() => {
+          if (dropTargetDir === "") setDropTargetDir(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const src =
+            draggedDocPath || e.dataTransfer.getData("text/plain").trim();
+          setDraggedDocPath(null);
+          setDropTargetDir(null);
+          if (src) void handleMoveDocToDir(src, "");
+        }}
+      >
         {loading ? (
           <p className="ambra-tree-empty">正在加载 Vault...</p>
         ) : sortedTree.length === 0 ? (
