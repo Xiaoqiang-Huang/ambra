@@ -1077,7 +1077,7 @@ fn compute_actr_score(mem: &PersonaMemoryDto, rrf_score: f64, now: DateTime<Utc>
     let recall_term = ((1.0 + f64::from(mem.recall_count)).ln()) / (1.0 + 0.05 * delta_days);
     let actr_multiplier = 0.50 + 0.25 * mem.weight + 0.15 * mem.salience + 0.10 * recall_term;
     let boundary_boost = if mem.memory_role == MemoryRole::Boundary {
-        0.35
+        0.025
     } else {
         0.0
     };
@@ -1211,7 +1211,13 @@ pub fn get_core_blocks_read(conn: &Connection) -> Result<Vec<CoreMemoryBlockDto>
         .prepare(
             "SELECT slot, content, max_chars, updated_at
              FROM core_memory_blocks
-             ORDER BY slot ASC",
+             ORDER BY CASE slot
+                WHEN 'active_boundaries' THEN 0
+                WHEN 'persona_identity' THEN 1
+                WHEN 'user_profile' THEN 2
+                WHEN 'mental_model_digest' THEN 3
+                ELSE 4
+             END, slot ASC",
         )
         .map_err(|e| AmbraError::Database(format!("Failed to prepare core_memory_blocks: {e}")))?;
     let rows = stmt
@@ -1239,7 +1245,23 @@ pub fn upsert_core_block_tx(
     max_chars: Option<usize>,
 ) -> Result<CoreMemoryBlockDto, AmbraError> {
     let now = Utc::now().to_rfc3339();
-    let cap = max_chars.unwrap_or(1500) as i64;
+    let existing_cap: Option<i64> = conn
+        .query_row(
+            "SELECT max_chars FROM core_memory_blocks WHERE slot = ?1",
+            params![slot],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| {
+            AmbraError::Database(format!(
+                "Failed to read existing max_chars for '{slot}': {e}"
+            ))
+        })?;
+    let effective_cap = max_chars
+        .unwrap_or_else(|| existing_cap.unwrap_or(1500).max(1) as usize)
+        .max(1);
+    let truncated: String = content.chars().take(effective_cap).collect();
+    let cap = effective_cap as i64;
     conn.execute(
         "INSERT INTO core_memory_blocks (slot, content, max_chars, updated_at)
          VALUES (?1, ?2, ?3, ?4)
@@ -1247,7 +1269,7 @@ pub fn upsert_core_block_tx(
             content = excluded.content,
             max_chars = COALESCE(?5, core_memory_blocks.max_chars),
             updated_at = excluded.updated_at",
-        params![slot, content, cap, now, max_chars.map(|v| v as i64)],
+        params![slot, truncated, cap, now, max_chars.map(|v| v as i64)],
     )
     .map_err(|e| {
         AmbraError::Database(format!("Failed to upsert core_memory_block '{slot}': {e}"))

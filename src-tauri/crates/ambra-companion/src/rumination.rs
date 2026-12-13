@@ -87,7 +87,7 @@ impl IdleConsolidationEngine {
         }
 
         let since = last_consolidated.unwrap_or_default();
-        let snippets = collect_chats_since(db, &since).await?;
+        let (snippets, last_processed_ts, hit_limit) = collect_chats_since(db, &since).await?;
         if snippets.is_empty() {
             db.set_meta(LAST_IDLE_CONSOLIDATION_KEY, last_interaction_raw)
                 .await?;
@@ -120,7 +120,14 @@ impl IdleConsolidationEngine {
             )
             .await?;
 
-        db.set_meta(LAST_IDLE_CONSOLIDATION_KEY, last_interaction_raw)
+        // Advance cursor only through the processed batch if we hit the per-cycle limit,
+        // so large backlogs are never silently skipped.
+        let next_cursor = if hit_limit {
+            last_processed_ts.as_deref().unwrap_or(last_interaction_raw)
+        } else {
+            last_interaction_raw
+        };
+        db.set_meta(LAST_IDLE_CONSOLIDATION_KEY, next_cursor)
             .await?;
         Ok(IdleConsolidationOutcome {
             ran: true,
@@ -130,36 +137,49 @@ impl IdleConsolidationEngine {
     }
 }
 
-async fn collect_chats_since(db: &DbHandle, since: &str) -> Result<Vec<ChatSnippet>, AmbraError> {
+const IDLE_CHAT_BATCH_LIMIT: usize = 100;
+
+async fn collect_chats_since(
+    db: &DbHandle,
+    since: &str,
+) -> Result<(Vec<ChatSnippet>, Option<String>, bool), AmbraError> {
     let since_owned = since.to_string();
     db.read(move |conn| {
         let mut stmt = conn
             .prepare(
-                "SELECT role, bubbles_json
+                "SELECT role, bubbles_json, created_at
                  FROM chat_messages
                  WHERE origin != 'proactive'
                    AND (?1 = '' OR created_at > ?1)
                  ORDER BY created_at ASC, rowid ASC
-                 LIMIT 30",
+                 LIMIT 100",
             )
             .map_err(|e| AmbraError::Database(format!("Failed preparing idle chat query: {e}")))?;
         let rows = stmt
             .query_map([&since_owned], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })
             .map_err(|e| AmbraError::Database(format!("Failed querying idle chats: {e}")))?;
 
         let mut out = Vec::new();
+        let mut last_ts: Option<String> = None;
+        let mut row_count = 0usize;
         for row in rows {
-            let (role, bubbles_json) =
+            let (role, bubbles_json, created_at) =
                 row.map_err(|e| AmbraError::Database(format!("Failed reading idle chat: {e}")))?;
+            row_count += 1;
+            last_ts = Some(created_at);
             let bubbles: Vec<String> = serde_json::from_str(&bubbles_json).unwrap_or_default();
             let text = bubbles.join(" ").trim().to_string();
             if !text.is_empty() {
                 out.push(ChatSnippet { role, text });
             }
         }
-        Ok(out)
+        Ok((out, last_ts, row_count >= IDLE_CHAT_BATCH_LIMIT))
     })
     .await
 }
@@ -217,7 +237,8 @@ impl NightRuminationEngine {
         force: bool,
     ) -> Result<RuminationOutcome, AmbraError> {
         // 1. Idempotency check via app_meta['last_rumination_date']
-        if db.get_meta("last_rumination_date").await?.as_deref() == Some(today_local) {
+        let last_rumination_date = db.get_meta("last_rumination_date").await?;
+        if last_rumination_date.as_deref() == Some(today_local) {
             return Ok(RuminationOutcome {
                 ran: false,
                 candidates_created: 0,
@@ -226,8 +247,17 @@ impl NightRuminationEngine {
             });
         }
 
-        // 2. Scheduled hour check (unless explicitly forced in tests/manual run)
-        if !force && now_local.hour() < u32::from(config.companion.night_rumination_hour) {
+        // 2. Scheduled hour check (allow catch-up if at least 2 calendar days elapsed since last run)
+        let missed_previous_day = last_rumination_date
+            .as_deref()
+            .and_then(|prev| chrono::NaiveDate::parse_from_str(prev, "%Y-%m-%d").ok())
+            .zip(chrono::NaiveDate::parse_from_str(today_local, "%Y-%m-%d").ok())
+            .is_some_and(|(prev_d, today_d)| (today_d - prev_d).num_days() >= 2);
+
+        if !force
+            && !missed_previous_day
+            && now_local.hour() < u32::from(config.companion.night_rumination_hour)
+        {
             return Ok(RuminationOutcome {
                 ran: false,
                 candidates_created: 0,
@@ -302,7 +332,7 @@ impl NightRuminationEngine {
             candidates_created = outcome.staged_candidates.len();
         }
 
-        // 5. Update core_memory_blocks['mental_model_digest']
+        // 5. Update core_memory_blocks['mental_model_digest'] while preserving user life-interview baseline
         let digest = build_mental_model_digest(
             db,
             ai_client,
@@ -317,10 +347,11 @@ impl NightRuminationEngine {
         )
         .await?;
 
+        let merged_digest = merge_digest_preserving_interview_baseline(db, &digest).await;
         db.memory()
             .upsert_core_block(
                 MENTAL_MODEL_DIGEST_SLOT.to_string(),
-                digest,
+                merged_digest,
                 Some(DEFAULT_DIGEST_MAX_CHARS),
             )
             .await?;
@@ -334,6 +365,41 @@ impl NightRuminationEngine {
             digest_updated: true,
             reason: "completed".to_string(),
         })
+    }
+}
+
+const INTERVIEW_BASELINE_MARKER: &str = "[初遇深访基线]";
+const RUMINATION_SNAPSHOT_MARKER: &str = "--- 夜间反刍快照 ---";
+
+async fn merge_digest_preserving_interview_baseline(db: &DbHandle, new_digest: &str) -> String {
+    let existing = db
+        .memory()
+        .get_core_blocks()
+        .await
+        .ok()
+        .and_then(|blocks| {
+            blocks
+                .into_iter()
+                .find(|b| b.slot == MENTAL_MODEL_DIGEST_SLOT)
+                .map(|b| b.content)
+        })
+        .unwrap_or_default();
+
+    let baseline = if let Some((head, _)) = existing.split_once(RUMINATION_SNAPSHOT_MARKER) {
+        head.trim()
+    } else if existing.contains(INTERVIEW_BASELINE_MARKER)
+        || existing.starts_with("核心价值：")
+        || existing.starts_with("低谷陪伴偏好：")
+    {
+        existing.trim()
+    } else {
+        ""
+    };
+
+    if baseline.is_empty() {
+        new_digest.to_string()
+    } else {
+        format!("{baseline}\n{RUMINATION_SNAPSHOT_MARKER}\n{new_digest}")
     }
 }
 

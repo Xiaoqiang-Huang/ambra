@@ -572,7 +572,7 @@ impl AppState {
         }
 
         if !core_values.is_empty() || !support_style.is_empty() || !peak_energy.is_empty() {
-            let mut lines = Vec::new();
+            let mut lines = vec!["[初遇深访基线]".to_string()];
             if !core_values.is_empty() {
                 lines.push(format!("核心价值：{}", core_values.join("、")));
             }
@@ -592,6 +592,34 @@ impl AppState {
             )
             .await?;
             updated_core_blocks += 1;
+        }
+
+        // Ensure persona_identity L0 block is seeded when empty.
+        let has_persona_identity = mem.get_core_blocks().await.ok().is_some_and(|blocks| {
+            blocks
+                .iter()
+                .any(|b| b.slot == "persona_identity" && !b.content.trim().is_empty())
+        });
+        if !has_persona_identity {
+            let cfg_now = self.get_config().await;
+            let identity_text = match cfg_now.companion.relation_mode {
+                ambra_core::RelationMode::Twin => {
+                    "当前关系模式：清醒分身（Twin）— 坦诚直率、不谄媚，结合本地知识库与五维记忆给出冷静洞察。"
+                }
+                ambra_core::RelationMode::Companion => {
+                    "当前关系模式：温暖伙伴（Companion）— 先共情理解，再以温和自然的节奏陪伴。"
+                }
+                ambra_core::RelationMode::Intimate => {
+                    "当前关系模式：深度亲密（Intimate）— 珍惜共同记忆与约定，在健康边界内真诚相伴。"
+                }
+            };
+            let _ = mem
+                .upsert_core_block(
+                    "persona_identity".to_string(),
+                    identity_text.to_string(),
+                    Some(600),
+                )
+                .await;
         }
 
         // Sync nickname into RelationshipProfile if provided

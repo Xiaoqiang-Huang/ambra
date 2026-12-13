@@ -610,6 +610,27 @@ impl AppState {
             }))
             .await;
 
+        let identity_summary = match relation_mode {
+            RelationMode::Twin => {
+                "当前关系模式：清醒分身（Twin）— 坦诚直率、不谄媚，以个人笔记与长期记忆为基础做结构化洞察与盲区提醒。"
+            }
+            RelationMode::Companion => {
+                "当前关系模式：温暖伙伴（Companion）— 先接住情绪与感受，再以温和自然的节奏陪伴与拆解问题。"
+            }
+            RelationMode::Intimate => {
+                "当前关系模式：深度亲密（Intimate）— 重视共同记忆、默契梗与长期约定，在健康边界内保持真诚深度的情感连接。"
+            }
+        };
+        let _ = runtime
+            .db
+            .memory()
+            .upsert_core_block(
+                "persona_identity".to_string(),
+                identity_summary.to_string(),
+                Some(600),
+            )
+            .await;
+
         emit_companion_event(
             app_handle,
             event_sink,

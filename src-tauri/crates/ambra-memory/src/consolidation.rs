@@ -705,10 +705,33 @@ fn has_conflict_or_update(old_content: &str, new_content: &str) -> bool {
     ];
     let old_lower = old_content.to_lowercase();
     let new_lower = new_content.to_lowercase();
-    shift_markers
+    if shift_markers
         .iter()
         .any(|m| new_lower.contains(m) || old_lower.contains(m))
-        || old_norm != new_norm
+    {
+        return true;
+    }
+
+    // Distinct concrete numeric values (e.g. "睡 7 小时" vs "睡 9 小时", years, targets) indicate a factual update.
+    let old_nums = extract_numeric_tokens(&old_lower);
+    let new_nums = extract_numeric_tokens(&new_lower);
+    !old_nums.is_empty() && !new_nums.is_empty() && old_nums != new_nums
+}
+
+fn extract_numeric_tokens(s: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut current = String::new();
+    for ch in s.chars() {
+        if ch.is_ascii_digit() || (ch == '.' && !current.is_empty()) {
+            current.push(ch);
+        } else if !current.is_empty() {
+            out.insert(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        out.insert(current);
+    }
+    out
 }
 
 fn shares_subject_with_shift(
@@ -1186,5 +1209,26 @@ fn classify_dimension_rule(text: &str) -> PersonaDimension {
         PersonaDimension::ProfileRelations
     } else {
         PersonaDimension::LifeEpisodes
+    }
+}
+
+#[cfg(test)]
+mod conflict_tests {
+    use super::*;
+
+    #[test]
+    fn has_conflict_or_update_distinguishes_paraphrase_from_real_factual_shift() {
+        assert!(!has_conflict_or_update(
+            "喜欢纯本地优先的 Markdown 笔记工具",
+            "偏好纯本地优先的 Markdown 笔记应用"
+        ));
+        assert!(has_conflict_or_update(
+            "平时在早上喝美式咖啡",
+            "现在改用乌龙茶，不再喝咖啡"
+        ));
+        assert!(has_conflict_or_update(
+            "每天计划睡 7 小时",
+            "每天计划睡 8 小时"
+        ));
     }
 }
