@@ -296,4 +296,51 @@ describe("petStore custom characters", () => {
     await usePetStore.getState().loadCharacters();
     expect(usePetStore.getState().characterError).toBe("list failed");
   });
+
+  it("installs from zip/url and loads/installs community catalog items with error handling", async () => {
+    const sampleCatalog = [
+      {
+        slug: "firefly--lingxiaotian",
+        name: "Firefly",
+        zhName: "流萤",
+        author: "legeling",
+        category: "Game Characters",
+        license: "CC BY-NC 4.0",
+        description: "Firefly pet",
+        previewUrl: "https://cdn.jsdelivr.net/gh/legeling/awesome-codex-pet@main/pets/firefly--lingxiaotian/spritesheet.webp",
+        fallbackPreviewUrl: "https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets/firefly--lingxiaotian/spritesheet.webp",
+      },
+    ];
+    route({
+      pet_install_from_zip: PET,
+      pet_fetch_community_catalog: sampleCatalog,
+      pet_install_community_pet: PET,
+      pet_install_from_url: PET,
+    });
+    expect(await usePetStore.getState().installCharacterFromZip("C:/pet.zip")).toEqual(PET);
+    expect(await usePetStore.getState().loadCommunityCatalog()).toEqual(sampleCatalog);
+    expect(
+      await usePetStore
+        .getState()
+        .installCommunityCharacter({ slug: "firefly--lingxiaotian", name: "流萤", author: "legeling" }),
+    ).toEqual(PET);
+    expect(await usePetStore.getState().installCharacterFromUrl("owner/repo")).toEqual(PET);
+
+    route({
+      pet_install_from_zip: new Error("bad zip"),
+      pet_fetch_community_catalog: new Error("offline"),
+      pet_install_community_pet: new Error("download failed"),
+      pet_install_from_url: new Error("invalid url"),
+    });
+    expect(await usePetStore.getState().installCharacterFromZip("C:/bad.zip")).toBeNull();
+    expect(usePetStore.getState().characterError).toBe("bad zip");
+    await usePetStore.getState().loadCommunityCatalog();
+    expect(usePetStore.getState().communityError).toBe("offline");
+    expect(
+      await usePetStore.getState().installCommunityCharacter({ slug: "bad", name: "Bad" }),
+    ).toBeNull();
+    expect(usePetStore.getState().communityError).toBe("download failed");
+    expect(await usePetStore.getState().installCharacterFromUrl("http://evil")).toBeNull();
+    expect(usePetStore.getState().communityError).toBe("invalid url");
+  });
 });

@@ -205,6 +205,24 @@ export interface PetCreateRequest {
   lines?: Partial<PetLines>;
 }
 
+export interface CommunityPetItemDto {
+  slug: string;
+  name: string;
+  zhName?: string | null;
+  author: string;
+  category: string;
+  license: string;
+  description: string;
+  previewUrl: string;
+  fallbackPreviewUrl: string;
+}
+
+export interface CommunityPetInstallRequest {
+  slug: string;
+  name: string;
+  author?: string;
+}
+
 export type CustomizationDirKind = "themes" | "pets" | "templates";
 
 export interface ThemeChangedEvent {

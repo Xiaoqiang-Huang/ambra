@@ -6,11 +6,21 @@ import {
   petApply,
   petCreateFromImages,
   petDelete,
+  petFetchCommunityCatalog,
+  petInstallCommunityPet,
   petInstallFromDir,
+  petInstallFromUrl,
+  petInstallFromZip,
   petList,
   petWriteTemplate,
 } from "../lib/ipc";
-import type { AppConfig, PetCreateRequest, PetPackDto } from "../lib/types";
+import type {
+  AppConfig,
+  CommunityPetInstallRequest,
+  CommunityPetItemDto,
+  PetCreateRequest,
+  PetPackDto,
+} from "../lib/types";
 
 export type PetEmotion =
   | "idle"
@@ -125,6 +135,9 @@ export interface PetStoreState {
   characters: PetPackDto[];
   charactersLoading: boolean;
   characterError: string | null;
+  communityCatalog: CommunityPetItemDto[];
+  communityLoading: boolean;
+  communityError: string | null;
 
   setVisible: (visible: boolean) => void;
   setMinimized: (minimized: boolean) => void;
@@ -152,6 +165,12 @@ export interface PetStoreState {
   ) => Promise<void>;
   applyCharacter: (id: string | null) => Promise<boolean>;
   installCharacterFromDir: (path: string) => Promise<PetPackDto | null>;
+  installCharacterFromZip: (path: string) => Promise<PetPackDto | null>;
+  loadCommunityCatalog: () => Promise<CommunityPetItemDto[]>;
+  installCommunityCharacter: (
+    req: CommunityPetInstallRequest,
+  ) => Promise<PetPackDto | null>;
+  installCharacterFromUrl: (url: string) => Promise<PetPackDto | null>;
   createCharacter: (req: PetCreateRequest) => Promise<PetPackDto | null>;
   deleteCharacter: (id: string) => Promise<boolean>;
   writeCharacterTemplate: () => Promise<string | null>;
@@ -179,6 +198,9 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
   characters: [],
   charactersLoading: false,
   characterError: null,
+  communityCatalog: [],
+  communityLoading: false,
+  communityError: null,
 
   setVisible: (visible) => set({ visible }),
   setMinimized: (minimized) => set({ minimized }),
@@ -379,6 +401,59 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
     }
   },
 
+  installCharacterFromZip: async (path) => {
+    set({ characterError: null });
+    try {
+      const pack = await petInstallFromZip(path);
+      await get().loadCharacters();
+      return pack;
+    } catch (err) {
+      set({ characterError: formatAmbraError(err).message });
+      return null;
+    }
+  },
+
+  loadCommunityCatalog: async () => {
+    set({ communityLoading: true, communityError: null });
+    try {
+      const items = (await petFetchCommunityCatalog()) ?? [];
+      set({ communityCatalog: items, communityLoading: false });
+      return items;
+    } catch (err) {
+      set({
+        communityLoading: false,
+        communityError: formatAmbraError(err).message,
+      });
+      return get().communityCatalog;
+    }
+  },
+
+  installCommunityCharacter: async (req) => {
+    set({ characterError: null, communityError: null });
+    try {
+      const pack = await petInstallCommunityPet(req);
+      await get().loadCharacters();
+      return pack;
+    } catch (err) {
+      const msg = formatAmbraError(err).message;
+      set({ characterError: msg, communityError: msg });
+      return null;
+    }
+  },
+
+  installCharacterFromUrl: async (url) => {
+    set({ characterError: null, communityError: null });
+    try {
+      const pack = await petInstallFromUrl(url);
+      await get().loadCharacters();
+      return pack;
+    } catch (err) {
+      const msg = formatAmbraError(err).message;
+      set({ characterError: msg, communityError: msg });
+      return null;
+    }
+  },
+
   createCharacter: async (req) => {
     set({ characterError: null });
     try {
@@ -444,5 +519,8 @@ export const usePetStore = create<PetStoreState>((set, get) => ({
       characters: [],
       charactersLoading: false,
       characterError: null,
+      communityCatalog: [],
+      communityLoading: false,
+      communityError: null,
     }),
 }));

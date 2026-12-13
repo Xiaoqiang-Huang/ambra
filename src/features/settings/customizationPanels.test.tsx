@@ -440,4 +440,92 @@ describe("AppearanceThemePanel, PetCharacterPanel & SpritePet", () => {
     );
     expect(screen.getByText("精灵图动画 · 含音效")).toBeInTheDocument();
   });
+
+  it("imports pet from ZIP, installs from GitHub URL, and browses/installs from community catalog", async () => {
+    const catalog = Array.from({ length: 14 }, (_, idx) => ({
+      slug: idx === 0 ? "firefly--lingxiaotian" : `pet-${idx}--dev`,
+      name: idx === 0 ? "Firefly" : `Pet ${idx}`,
+      zhName: idx === 0 ? "流萤" : `角色 ${idx}`,
+      author: idx === 0 ? "legeling" : "dev",
+      category: idx === 0 ? "Game Characters" : "Memes",
+      license: "CC BY-NC 4.0",
+      description: `Demo pet ${idx}`,
+      previewUrl: `https://cdn.jsdelivr.net/gh/legeling/awesome-codex-pet@main/pets/${idx}/spritesheet.webp`,
+      fallbackPreviewUrl: `https://raw.githubusercontent.com/legeling/awesome-codex-pet/main/pets/${idx}/spritesheet.webp`,
+    }));
+    let installedList: PetPackDto[] = [];
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "pet_list") return installedList;
+      if (cmd === "pet_apply") return { petCharacterId: args?.characterId ?? null };
+      if (cmd === "pet_install_from_zip") {
+        const added: PetPackDto = {
+          ...SAMPLE_SHEET_PET,
+          manifest: { ...SAMPLE_SHEET_PET.manifest, id: "zip-pet", name: "ZIP 桌宠" },
+        };
+        installedList = [...installedList, added];
+        return added;
+      }
+      if (cmd === "pet_install_from_url") {
+        const added: PetPackDto = {
+          ...SAMPLE_SHEET_PET,
+          manifest: { ...SAMPLE_SHEET_PET.manifest, id: "url-pet", name: "URL 桌宠" },
+        };
+        installedList = [...installedList, added];
+        return added;
+      }
+      if (cmd === "pet_fetch_community_catalog") return catalog;
+      if (cmd === "pet_install_community_pet") {
+        const added: PetPackDto = {
+          ...SAMPLE_SHEET_PET,
+          manifest: { ...SAMPLE_SHEET_PET.manifest, id: "firefly-lingxiaotian", name: "流萤" },
+        };
+        installedList = [...installedList, added];
+        return added;
+      }
+      return null;
+    });
+
+    render(<PetCharacterPanel />);
+    await waitFor(() => expect(screen.getByTestId("pet-community-hub")).toBeInTheDocument());
+
+    // 1. Import from ZIP
+    mockOpenDialog.mockResolvedValueOnce("D:/Downloads/cxk-codex-pet-main.zip");
+    fireEvent.click(screen.getByText("导入 ZIP 压缩包"));
+    await waitFor(() => expect(screen.getByTestId("pet-card-zip-pet")).toBeInTheDocument());
+
+    // 2. URL install validation + submit
+    fireEvent.click(screen.getByText("下载并安装"));
+    expect(mockInvoke).not.toHaveBeenCalledWith("pet_install_from_url", expect.anything());
+    fireEvent.change(screen.getByLabelText("开源桌宠仓库或 ZIP 链接"), {
+      target: { value: "chen0416ccc-cpu/cxk-codex-pet" },
+    });
+    fireEvent.click(screen.getByText("下载并安装"));
+    await waitFor(() => expect(screen.getByTestId("pet-card-url-pet")).toBeInTheDocument());
+
+    // 3. Load community catalog, paginate, filter by category & search, fallback preview, install & re-apply
+    fireEvent.click(screen.getByText("加载社区开源目录"));
+    await waitFor(() => expect(screen.getByTestId("pet-community-browser")).toBeInTheDocument());
+    expect(screen.getByText(/第 1 \/ 2 页/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("下一页"));
+    expect(screen.getByText(/第 2 \/ 2 页/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("上一页"));
+
+    // Filter by category and search
+    fireEvent.click(screen.getByRole("tab", { name: "游戏角色" }));
+    expect(screen.getByTestId("community-pet-firefly--lingxiaotian")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("搜索社区桌宠"), { target: { value: "流萤" } });
+    const card = screen.getByTestId("community-pet-firefly--lingxiaotian");
+    const img = card.querySelector("img")!;
+    fireEvent.error(img);
+    expect(img.src).toContain("raw.githubusercontent.com");
+
+    // 1-click install -> turns into 已安装 · 应用
+    fireEvent.click(card.querySelector("button")!);
+    await waitFor(() => expect(screen.getByTestId("pet-card-firefly-lingxiaotian")).toBeInTheDocument());
+    expect(card.querySelector("button")).toHaveTextContent("已安装 · 应用");
+    fireEvent.click(card.querySelector("button")!);
+    await waitFor(() => expect(usePetStore.getState().characterId).toBe("firefly-lingxiaotian"));
+  });
 });

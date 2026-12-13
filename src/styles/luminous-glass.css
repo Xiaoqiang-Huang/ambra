@@ -4720,6 +4720,121 @@ body,
   background-repeat: no-repeat;
 }
 
+.ambra-pet-sheet-crop {
+  height: 100%;
+  aspect-ratio: 192 / 208;
+  overflow: hidden;
+  position: relative;
+}
+
+.ambra-pet-sheet-crop img {
+  width: 800%;
+  height: 900%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  display: block;
+}
+
+.ambra-community-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ambra-community-url-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ambra-community-url-form .ambra-input {
+  flex: 1 1 260px;
+}
+
+.ambra-community-browser {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ambra-community-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ambra-community-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ambra-community-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--lg-muted);
+  pointer-events: none;
+}
+
+.ambra-community-search .ambra-input {
+  width: 100%;
+  padding-left: 30px;
+}
+
+.ambra-community-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambra-community-cat-pill {
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--lg-surface-subtle);
+  color: var(--lg-muted);
+  border: 1px solid var(--lg-hairline);
+  cursor: pointer;
+}
+
+.ambra-community-cat-pill.is-active {
+  background: var(--lg-accent);
+  border-color: var(--lg-accent);
+  color: #ffffff;
+}
+
+.ambra-community-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+}
+
+.ambra-community-card strong {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ambra-community-sub {
+  font-weight: 500;
+  color: var(--lg-muted);
+}
+
+.ambra-community-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
 .ambra-pet-card-thumb span {
   font-size: 12px;
   font-weight: 650;
