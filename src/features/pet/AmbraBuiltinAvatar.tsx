@@ -1,11 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import kunFocusImg from "../../assets/pet/kun-focus.webp";
-import kunHappyImg from "../../assets/pet/kun-happy.webp";
-import kunIdleImg from "../../assets/pet/kun-idle.webp";
-import kunShyImg from "../../assets/pet/kun-shy.webp";
-import kunSleepyImg from "../../assets/pet/kun-sleepy.webp";
-import kunThinkingImg from "../../assets/pet/kun-thinking.webp";
-import kunWorkingImg from "../../assets/pet/kun-working.webp";
+import tieshanKunSheet from "../../assets/pet/tieshan-kun-sheet.webp";
 import { BUILTIN_PET_NAME, type PetEmotion, type PetMotion } from "../../stores/petStore";
 
 export interface AmbraBuiltinAvatarProps {
@@ -22,41 +16,38 @@ interface FloatingParticle {
   y: number;
 }
 
-export const BUILTIN_PET_SPRITES: Record<PetEmotion, string> = {
-  idle: kunIdleImg,
-  happy: kunHappyImg,
-  thinking: kunThinkingImg,
-  working: kunWorkingImg,
-  focus: kunFocusImg,
-  shy: kunShyImg,
-  sleepy: kunSleepyImg,
-};
+export interface BuiltinSheetRowConfig {
+  row: number;
+  frames: number;
+  fps: number;
+  anim: string;
+  label: string;
+}
 
-/** Motion choreography class per emotion (subtle natural breathing / groove / bounce). */
-const POSE_ANIM: Record<PetEmotion, string> = {
-  idle: "is-dribble",
-  happy: "is-spin",
-  thinking: "is-spin-slow",
-  working: "is-crossover",
-  focus: "is-aim",
-  shy: "is-hug",
-  sleepy: "is-rest",
-};
+const SHEET_COLS = 8;
+const SHEET_ROWS = 9;
+const FRAME_WIDTH = 192;
+const FRAME_HEIGHT = 208;
 
-const POSE_LABELS: Record<PetEmotion, string> = {
-  idle: "待机拍球",
-  happy: "开心转球",
-  thinking: "托腮思考",
-  working: "运球处理中",
-  focus: "专注瞄准",
-  shy: "抱球微羞",
-  sleepy: "靠球小憩",
+/**
+ * Row and populated-frame mapping for the MIT-licensed TieShan Kun 8x9 (192x208) sprite sheet
+ * from `chen0416ccc-cpu/cxk-codex-pet`. Each row uses only its populated cells so trailing
+ * transparent cells never flash.
+ */
+export const BUILTIN_SHEET_STATES: Record<PetEmotion, BuiltinSheetRowConfig> = {
+  idle: { row: 0, frames: 6, fps: 6, anim: "is-dribble", label: "铁山靠待机" },
+  happy: { row: 4, frames: 5, fps: 9, anim: "is-spin", label: "欢呼跳跃" },
+  thinking: { row: 8, frames: 6, fps: 6, anim: "is-spin-slow", label: "歪头思索" },
+  working: { row: 1, frames: 8, fps: 10, anim: "is-crossover", label: "全速运球" },
+  focus: { row: 7, frames: 6, fps: 8, anim: "is-aim", label: "专注铁山靠" },
+  shy: { row: 3, frames: 4, fps: 7, anim: "is-hug", label: "挥手互动" },
+  sleepy: { row: 6, frames: 6, fps: 5, anim: "is-rest", label: "背身小憩" },
 };
 
 /**
- * Original built-in realistic full-body desktop pet "练习生阿坤":
- * 7 studio-lit chroma-keyed transparent WebP poses (total ~124 KB) with subtle 3D mouse-tracking
- * parallax tilt, per-emotion breathing/groove choreography, floating reaction particles, and zero pedestal.
+ * Built-in desktop pet "练习生阿坤": renders the MIT-licensed TieShan Kun 8x9 frame-animated
+ * sprite sheet (shoulder-bump stance, grey plaid trousers, suspenders, basketball dribbling)
+ * with subtle mouse parallax, floating reaction particles, and zero pedestal.
  */
 export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
   emotion,
@@ -65,18 +56,27 @@ export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
   onPokeCheek,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const [frame, setFrame] = useState(0);
   const [tilt, setTilt] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [particles, setParticles] = useState<FloatingParticle[]>([]);
   const seqRef = useRef(0);
 
-  // Preload all 7 transparent WebP poses once so emotion transitions are instantaneous.
+  const rowSpec = BUILTIN_SHEET_STATES[emotion] ?? BUILTIN_SHEET_STATES.idle;
+
   useEffect(() => {
-    if (typeof Image === "undefined") return;
-    for (const src of Object.values(BUILTIN_PET_SPRITES)) {
-      const img = new Image();
-      img.src = src;
-    }
-  }, []);
+    setFrame(0);
+    if (rowSpec.frames <= 1) return undefined;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return undefined;
+
+    const timer = window.setInterval(() => {
+      setFrame((prev) => (prev + 1) % rowSpec.frames);
+    }, Math.round(1000 / rowSpec.fps));
+    return () => window.clearInterval(timer);
+  }, [emotion, rowSpec.frames, rowSpec.fps]);
 
   useEffect(() => {
     const handlePointerMove = (e: MouseEvent) => {
@@ -86,8 +86,8 @@ export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
       if (rect.width === 0 || rect.height === 0) return;
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height * 0.42;
-      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 240));
-      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 220));
+      const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / 260));
+      const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / 240));
       setTilt({ x: nx, y: ny });
     };
     window.addEventListener("mousemove", handlePointerMove, { passive: true });
@@ -103,10 +103,10 @@ export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
     }, 850);
   };
 
-  const animClass = POSE_ANIM[emotion];
-  const src = BUILTIN_PET_SPRITES[emotion] ?? BUILTIN_PET_SPRITES.idle;
+  const posX = (frame / (SHEET_COLS - 1)) * 100;
+  const posY = (rowSpec.row / (SHEET_ROWS - 1)) * 100;
   const parallaxStyle: React.CSSProperties = {
-    transform: `perspective(680px) rotateY(${(tilt.x * 6.5).toFixed(2)}deg) rotateX(${(-tilt.y * 3.5).toFixed(2)}deg) translate3d(${(tilt.x * 2.5).toFixed(1)}px, ${(tilt.y * 1.5).toFixed(1)}px, 0)`,
+    transform: `perspective(720px) rotateY(${(tilt.x * 4.5).toFixed(2)}deg) rotateX(${(-tilt.y * 2.5).toFixed(2)}deg) translate3d(${(tilt.x * 2).toFixed(1)}px, ${(tilt.y * 1.2).toFixed(1)}px, 0)`,
   };
 
   return (
@@ -115,6 +115,8 @@ export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
       className={`ambra-pet-avatar-stage ambra-mascot-stage ambra-real-pet-stage is-motion-${motion}`}
       data-testid="ambra-builtin-avatar"
       data-emotion={emotion}
+      data-row={rowSpec.row}
+      data-frame={frame}
     >
       {particles.map((p) => (
         <span
@@ -145,15 +147,20 @@ export const AmbraBuiltinAvatar: React.FC<AmbraBuiltinAvatarProps> = ({
 
       <div className="ambra-real-pet-parallax" style={parallaxStyle}>
         <div
-          className={`ambra-real-pet-figure ${animClass}`}
+          className="ambra-real-pet-figure ambra-builtin-sheet-figure"
           data-testid="mascot-basketball"
-          data-anim={animClass}
+          data-anim={rowSpec.anim}
         >
-          <img
-            src={src}
-            alt={`${BUILTIN_PET_NAME} · ${POSE_LABELS[emotion]}`}
-            className="ambra-real-pet-img"
-            draggable={false}
+          <div
+            className="ambra-builtin-sheet-canvas"
+            role="img"
+            aria-label={`${BUILTIN_PET_NAME} · ${rowSpec.label}`}
+            style={{
+              aspectRatio: `${FRAME_WIDTH} / ${FRAME_HEIGHT}`,
+              backgroundImage: `url("${tieshanKunSheet}")`,
+              backgroundSize: `${SHEET_COLS * 100}% ${SHEET_ROWS * 100}%`,
+              backgroundPosition: `${posX.toFixed(4)}% ${posY.toFixed(4)}%`,
+            }}
           />
         </div>
       </div>

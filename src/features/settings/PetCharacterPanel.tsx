@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, FolderPlus, ImagePlus, Sparkles, Trash2, Wand2, X } from "lucide-react";
-import kunIdleThumb from "../../assets/pet/kun-idle.webp";
+import tieshanKunSheet from "../../assets/pet/tieshan-kun-sheet.webp";
 import { Button, GlassCard, toast } from "../../components";
 import { toAssetUrl } from "../../lib/assets";
 import type { PetPackDto } from "../../lib/types";
@@ -146,7 +146,7 @@ export const PetCharacterPanel: React.FC = () => {
         <div>
           <h1 className="ambra-paper-title">桌宠角色</h1>
           <p className="ambra-muted-copy">
-            默认内置写实全态原创角色「{BUILTIN_PET_NAME}」，同时支持单图角色、Live2D 模型，以及一键导入 GitHub 社区 Codex / DSH 8×9 精灵图二创桌宠包。
+            默认内置 GitHub MIT 二创「铁山坤」8×9 帧动画角色「{BUILTIN_PET_NAME}」，同时支持单图角色、Live2D 模型，以及一键导入更多社区 Codex / DSH 精灵图桌宠包。
           </p>
         </div>
       </div>
@@ -160,10 +160,20 @@ export const PetCharacterPanel: React.FC = () => {
             data-testid="pet-card-builtin"
           >
             <div className="ambra-pet-card-thumb is-builtin">
-              <img src={kunIdleThumb} alt={BUILTIN_PET_NAME} />
+              <div
+                className="ambra-pet-sheet-thumb"
+                role="img"
+                aria-label={BUILTIN_PET_NAME}
+                style={{
+                  aspectRatio: "192 / 208",
+                  backgroundImage: `url("${tieshanKunSheet}")`,
+                  backgroundSize: "800% 900%",
+                  backgroundPosition: "0% 0%",
+                }}
+              />
             </div>
             <strong>{BUILTIN_PET_NAME}</strong>
-            <span className="ambra-muted-copy">内置原创 · 写实 7 态立绘</span>
+            <span className="ambra-muted-copy">内置二创 · 铁山坤 8×9 帧动画 (MIT)</span>
             <Button
               size="sm"
               variant={characterId === null ? "primary" : "ghost"}
