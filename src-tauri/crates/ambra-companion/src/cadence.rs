@@ -191,13 +191,47 @@ pub fn parse_structured_turn_output(raw: &str) -> StructuredTurnOutput {
         }
     }
 
+    // Fallback for smaller / tool-calling models that emit <thought> / <inner_thought> tags in plain prose
+    let (extracted_thought, visible_body) = extract_xml_thought(&unfenced);
     StructuredTurnOutput {
-        inner_thought: None,
+        inner_thought: extracted_thought,
         mood_shift: None,
-        bubbles: split_into_bubbles(&unfenced),
+        bubbles: split_into_bubbles(&visible_body),
         new_open_loops: Vec::new(),
         citations: Vec::new(),
     }
+}
+
+fn extract_xml_thought(text: &str) -> (Option<String>, String) {
+    for (open, close) in [
+        ("<inner_thought>", "</inner_thought>"),
+        ("<thought>", "</thought>"),
+        ("<think>", "</think>"),
+    ] {
+        if let Some(start) = text.find(open) {
+            let after_open = start + open.len();
+            if let Some(rel_end) = text[after_open..].find(close) {
+                let end = after_open + rel_end;
+                let thought = text[after_open..end].trim().to_string();
+                let mut rest = String::new();
+                rest.push_str(text[..start].trim_end());
+                let tail = text[end + close.len()..].trim_start();
+                if !rest.is_empty() && !tail.is_empty() {
+                    rest.push_str("\n\n");
+                }
+                rest.push_str(tail);
+                return (
+                    (!thought.is_empty()).then_some(thought),
+                    if rest.trim().is_empty() {
+                        text.to_string()
+                    } else {
+                        rest
+                    },
+                );
+            }
+        }
+    }
+    (None, text.to_string())
 }
 
 /// Splits plain text or Markdown into natural conversational chat bubbles.
